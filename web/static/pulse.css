@@ -1,0 +1,103 @@
+:root {
+  --ink: #1c241f;
+  --muted: #5d6b63;
+  --paper: #f7f1e6;
+  --card: #fffaf2;
+  --line: #e2d6c4;
+  --accent: #1f7a5c;
+  --warn: #9a4a2a;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  background:
+    radial-gradient(circle at top, #efe4d2 0, transparent 42%),
+    #e7dccb;
+  color: var(--ink);
+  font-family: "Source Serif 4", Georgia, serif;
+}
+
+.sheet {
+  width: min(820px, calc(100% - 32px));
+  margin: 32px auto 64px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  box-shadow: 0 24px 60px rgba(60, 42, 18, 0.12);
+  padding: 48px 52px 40px;
+}
+
+.kicker {
+  font-family: "Fraunces", serif;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  font-size: 12px;
+  color: var(--accent);
+  margin: 0 0 10px;
+}
+
+h1 {
+  font-family: "Fraunces", serif;
+  font-weight: 680;
+  font-size: clamp(32px, 5vw, 46px);
+  line-height: 1.1;
+  margin: 0 0 8px;
+}
+
+.meta, .loading, .empty {
+  color: var(--muted);
+  margin: 0 0 28px;
+}
+
+h2 {
+  font-family: "Fraunces", serif;
+  font-size: 22px;
+  margin: 32px 0 12px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.summary { font-size: 20px; line-height: 1.45; margin: 0; }
+
+.themes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+
+.theme {
+  background: var(--card);
+  border: 1px solid var(--line);
+  padding: 14px 14px 12px;
+}
+
+.theme h3 {
+  font-family: "Fraunces", serif;
+  margin: 0 0 6px;
+  font-size: 20px;
+}
+
+.theme p { margin: 0 0 8px; color: var(--muted); font-size: 14px; }
+.theme .insight { color: var(--ink); font-size: 15px; }
+
+blockquote {
+  margin: 0 0 14px;
+  padding: 0 0 0 16px;
+  border-left: 3px solid var(--accent);
+}
+
+blockquote strong { display: block; font-family: "Fraunces", serif; margin-bottom: 4px; }
+
+ol { padding-left: 20px; }
+ol li { margin: 0 0 10px; }
+
+footer {
+  margin-top: 36px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+@media (max-width: 760px) {
+  .sheet { padding: 28px 20px; margin: 12px auto 32px; }
+  .themes { grid-template-columns: 1fr; }
+}

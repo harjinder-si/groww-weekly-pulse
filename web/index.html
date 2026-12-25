@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Groww weekly pulse — operator</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,560;9..144,680&family=Outfit:wght@360;460;560;640&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/static/app.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div class="brand-row">
+        <div class="brand">
+          <span class="mark" aria-hidden="true">G</span>
+          <div>
+            <strong>Groww Pulse</strong>
+            <small>Weekly review desk</small>
+          </div>
+        </div>
+        <a class="stakeholder-link" href="/pulse" target="_blank" rel="noreferrer">Open stakeholder page</a>
+      </div>
+      <nav id="nav" class="tabs" aria-label="Operator sections">
+        <a href="#week" data-view="week">This week</a>
+        <a href="#pulse" data-view="pulse">Pulse</a>
+        <a href="#gate" data-view="gate">Gate</a>
+        <a href="#themes" data-view="themes">Themes</a>
+        <a href="#reviews" data-view="reviews">Reviews</a>
+        <a href="#delivery" data-view="delivery">Delivery</a>
+        <a href="#history" data-view="history">History</a>
+        <a href="#config" data-view="config">Config</a>
+      </nav>
+    </header>
+    <div class="main">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow" id="top-week">Loading</p>
+          <h1 id="top-title">Operator console</h1>
+        </div>
+        <div class="top-actions">
+          <span class="pill idle" id="run-pill">No run in progress</span>
+          <span class="pill" id="gate-pill">Gate</span>
+          <div class="refresh-wrap">
+            <button type="button" class="btn ghost" id="refresh-btn">Refresh</button>
+            <span class="refresh-stamp" id="refresh-stamp">Not refreshed yet</span>
+          </div>
+        </div>
+      </header>
+      <main id="view"></main>
+    </div>
+    <script src="/static/app.js"></script>
+  </body>
+</html>

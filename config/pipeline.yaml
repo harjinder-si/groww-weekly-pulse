@@ -1,0 +1,69 @@
+# Groww Weekly Review Pulse — pipeline config
+# Weekly run: fetch writes a public export under export_path, then ingest reads it.
+# Test fixtures live under tests/fixtures/ and are only used when a test points at them.
+
+package_id: com.nextbillion.groww
+window_weeks: 12
+max_themes: 5
+pulse_theme_count: 3
+quote_count: 3
+action_count: 3
+max_words: 250
+recipient: aiawtomation@gmail.com
+export_path: data/inbox/
+
+# Operator run mode: local (gate only) or deliver (Docs + Gmail after gate).
+# CLI --mode / --no-deliver overrides this default at run time (Phase 6+).
+default_run_mode: local
+
+# Stakeholder packaging for Docs title and Gmail subject ({week} required).
+doc_title_template: "Groww weekly pulse — {week}"
+email_subject_template: "Groww weekly pulse — {week}"
+
+# Optional LLM wording (Groq, gpt-oss-120b) for the summary, one insight line
+# per theme, and the 3 actions. One call per run. Quotes, counts, theme names,
+# ranking, and the title line are never model-written. Every LLM piece is
+# checked against the data; a piece that fails falls back to code-built text.
+# The key is read from the env var named below and never stored in this file.
+llm:
+  enabled: true
+  base_url: https://api.groq.com/openai/v1
+  model: openai/gpt-oss-120b
+  api_key_env: GROQ_API_KEY
+  reasoning_effort: low
+  sample_reviews_per_theme: 5
+  max_summary_words: 45
+  max_insight_words: 15
+  max_action_words: 25
+  timeout_seconds: 60
+
+# Public review fetch (no Play Console login / no store OAuth).
+locale: en_IN
+country: in
+# Upper bound only: fetch pages newest-first and stops once the window_weeks
+# window is covered (~120 reviews/day, so 12 weeks is roughly 10k reviews).
+fetch_count: 20000
+
+# When true, allow continuing if the export spans fewer than 8 weeks
+# (header must still show the actual dates). Default is false.
+# Acceptance requires a full 8–12 week export, so keep this false.
+allow_short_export: false
+
+# When true, allow a short-corpus run (fewer than 3 populated themes).
+allow_short_corpus: false
+
+# Explicit map from export column names to logical fields.
+# Required logical fields: rating, text, date. Title is optional.
+columns:
+  rating: Score
+  title: Review Title
+  text: Review Text
+  date: Review Date
+
+# Identity columns dropped at ingest; never written to processed data or logs.
+identity_columns:
+  - Reviewer Name
+  - Profile Name
+  - Device Id
+  - User Id
+  - Author Id

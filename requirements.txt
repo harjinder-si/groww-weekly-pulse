@@ -1,0 +1,6 @@
+# Runtime pin for fetch, ingest, dates, language filter, and the hosted web process.
+# pytest stays in pyproject.toml [dev] and is not part of the Railway install.
+PyYAML==6.0.2
+python-dateutil==2.9.0.post0
+langdetect==1.0.9
+google-play-scraper==1.2.7

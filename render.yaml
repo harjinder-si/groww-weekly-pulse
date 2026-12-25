@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: groww-weekly-pulse
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python src/web.py
+    healthCheckPath: /health
+    envVars:
+      - key: PULSE_HOSTED
+        value: "1"
+      - key: PULSE_OPERATOR_TOKEN
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false

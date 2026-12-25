@@ -1,0 +1,16 @@
+Reviewer Name,Profile Name,Device Id,User Id,Score,Review Title,Review Text,Review Date
+Asha K,asha_k,device-aa11bb22cc33dd44,user-1001,2,KYC stuck,KYC verification keeps rejecting my PAN documents after upload.,2026-12-10
+Ravi M,ravi_m,device-1122334455667788,user-1002,1,Cannot withdraw,Withdrawal is pending for days and support does not help.,2026-12-08
+Neha S,neha_s,device-abcdef0123456789,user-1003,3,Payments failed,UPI payment failed twice while buying stocks yesterday evening.,2026-12-05
+Imran P,imran_p,device-9988776655443322,user-1004,2,Onboarding confusion,Sign up and onboarding asks for the same details again and again.,2026-11-28
+Priya L,priya_l,device-deadbeefcafebabe,user-1005,4,Statements unclear,Account statement PDF is hard to read and missing trade details.,2026-11-22
+Kabir T,kabir_t,device-0011223344556677,user-1006,1,KYC again,Pan verification failed and KYC status shows rejected documents.,2026-11-15
+Meera J,meera_j,device-aabbccddeeff0011,user-1007,2,Slow withdrawals,Money withdrawal takes too long every time I sell shares.,2026-11-08
+Dev A,dev_a,device-2233445566778899,user-1008,5,Smooth payments,Payments and UPI worked fine for my last purchase today.,2026-10-30
+Sana R,sana_r,device-ffeeddccbbaa9988,user-1009,2,Onboarding crash,App crashes during onboarding right after the phone OTP step.,2026-10-20
+Vikram N,vikram_n,device-1234567890abcdef,user-1010,3,Statement delay,Monthly statements arrive late and balances look wrong every month.,2026-10-12
+Leena G,leena_g,device-fedcba9876543210,user-1011,1,KYC email leak,Please fix KYC. Contact me at reviewer.leak@example.com if needed soon.,2026-10-05
+Omar F,omar_f,device-a1b2c3d4e5f60718,user-1012,4,Good app overall,Mostly fine but withdrawals still feel slower than other peer apps.,2026-09-28
+Tara B,tara_b,device-9080706050403020,user-1013,2,Payment gateway,Payment gateway timed out during SIP setup and failed twice.,2026-09-25
+Harsh C,harsh_c,device-13579bdf2468ace0,user-1014,3,Onboarding help,Need clearer onboarding steps for demat account opening every time.,2026-09-22
+Isha W,isha_w,device-2468ace013579bdf,user-1015,1,Cannot complete KYC,KYC pan card upload fails with verification error every single time.,2026-09-20

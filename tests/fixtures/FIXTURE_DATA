@@ -1,0 +1,3 @@
+FIXTURE DATA — synthetic Groww-style review export for tests only.
+Not a production export. The weekly run reads the operator file from data/inbox/.
+This directory is never the production export_path unless a test points at it.
