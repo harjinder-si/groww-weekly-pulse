@@ -115,4 +115,6 @@ Python never calls Google. The pulse service does not hold the MCP bearer token.
 
 Config yaml lives in the app image, not on the volume. Hosted saves of `window_weeks`, `recipient`, `default_run_mode`, and `llm.enabled` last until sleep or redeploy. Durable values stay in the committed `config/pipeline.yaml`.
 
+Deploys come from GitHub: the pulse service is connected to `harjinder-si/groww-weekly-pulse` on `main`, so every push to `main` redeploys. Do not push while a hosted run is in progress; the redeploy restarts the service and the run must be started again. `railway up` from this folder still works as a manual fallback.
+
 New Railway services cannot opt into Config as Code (`railway.json`). On first deploy, set start command `python src/web.py` and health check `/health` on the service, attach the volume at `/app/data`, and set `PULSE_HOSTED=1`, `PULSE_OPERATOR_TOKEN`, and optional `GROQ_API_KEY` in Railway variables.

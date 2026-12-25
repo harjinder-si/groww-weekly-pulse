@@ -93,6 +93,8 @@ These landed:
 
 First hosted week `2026-W52` is gated on the volume. Doc: `https://docs.google.com/document/d/1CTKuokP7_Il1EeUnvzNG3Za9gSb_tzOkpgWo7qt2AZw/edit`. Draft id `r-5034998934235349571` is unsent. This Railway workspace is currently on Trial, so the pulse service stayed awake through a 12-minute idle window. A restart remounted `/app/data` and `/pulse` still showed the same gated note.
 
+Code lives in the public repo https://github.com/harjinder-si/groww-weekly-pulse. The Railway pulse service deploys from `main`, so a push redeploys it. Secrets stay in Railway variables and the agent MCP config, never in the repo.
+
 Weekly hosted runs follow [runbook.md](runbook.md) section 5. Do not commit unless asked. Do not invent tokens.
 
 ## MCP tools
