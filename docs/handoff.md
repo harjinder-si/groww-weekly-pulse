@@ -64,7 +64,7 @@ New target: **Railway Free with a volume**.
 
 - Pulse app: Railway Free web service
 - Persistent disk: volume mounted at `/app/data`
-- MCP: already at `https://mcp-email-docs-production-eedf15f6.up.railway.app/mcp`
+- MCP: already on Railway; the URL is in the agent MCP connector config, not in this repo
 - After sleep, volume files stay, so `/pulse` can show the same gated note after wake
 - Download from the desk is optional
 - Local CLI remains a valid weekly path
@@ -89,9 +89,9 @@ These landed:
 
 - Pulse: `https://groww-weekly-pulse-production.up.railway.app`
 - `/pulse`: `https://groww-weekly-pulse-production.up.railway.app/pulse`
-- MCP: `https://mcp-email-docs-production-eedf15f6.up.railway.app/mcp`
+- MCP: `https://<mcp-service>.up.railway.app/mcp` (real URL in the agent MCP connector config)
 
-First hosted week `2026-W52` is gated on the volume. Doc: `https://docs.google.com/document/d/1CTKuokP7_Il1EeUnvzNG3Za9gSb_tzOkpgWo7qt2AZw/edit`. Draft id `r-5034998934235349571` is unsent. This Railway workspace is currently on Trial, so the pulse service stayed awake through a 12-minute idle window. A restart remounted `/app/data` and `/pulse` still showed the same gated note.
+First hosted week `2026-W52` is gated on the volume. Its Doc URL and unsent draft id are in the volume run record (`data/runs/2026-W52.json`), not in this repo. This Railway workspace is currently on Trial, so the pulse service stayed awake through a 12-minute idle window. A restart remounted `/app/data` and `/pulse` still showed the same gated note.
 
 Code lives in the public repo https://github.com/harjinder-si/groww-weekly-pulse. The Railway pulse service deploys from `main`, so a push redeploys it. Secrets stay in Railway variables and the agent MCP config, never in the repo.
 
@@ -119,6 +119,7 @@ The connected MCP in this workspace is `user-google-workspace`. Confirm it still
 | `GROQ_API_KEY` | Local `.env` or host env. Optional |
 | `PULSE_OPERATOR_TOKEN` | Host env only. Needed when hosted |
 | `PULSE_HOSTED=1` | Host env so bind is `0.0.0.0` and the desk is locked |
+| `PULSE_RECIPIENT` | Local `.env` and Railway variables. Used when yaml `recipient` is blank |
 | MCP bearer | Agent MCP config only |
 
 Generate the operator token outside the repo. Do not print it in logs.

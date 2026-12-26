@@ -90,7 +90,7 @@ Run this once after a weekly fetch into `data/inbox/`, Phase 6 passes, and Phase
 
 Pending means this export has not been scored yet. `python src/acceptance.py` grades the automated part and writes `data/runs/{week}.acceptance.json`; the operator steps are in [runbook.md](runbook.md).
 
-Scored week: **2026-W52** (export 2026-09-30 to 2026-12-22, 1444 reviews in window, LLM-worded note, draft `r1800818757444958072` to `aiawtomation@gmail.com`). Automated checks: 14 of 14 pass. Operator: EV-QUAL-01 to 04 all fit; Doc opened in the browser; draft confirmed to `aiawtomation@gmail.com` and not sent. **Week accepted.** Launch close-out reran the same window from the localhost console (`skip-fetch`, run date 2026-12-23), updated the stored Doc in place, and created this new unsent draft.
+Scored week: **2026-W52** (export 2026-09-30 to 2026-12-22, 1444 reviews in window, LLM-worded note, unsent draft to the configured recipient). Automated checks: 14 of 14 pass. Operator: EV-QUAL-01 to 04 all fit; Doc opened in the browser; draft confirmed to the configured recipient and not sent. **Week accepted.** Launch close-out reran the same window from the localhost console (`skip-fetch`, run date 2026-12-23), updated the stored Doc in place, and created this new unsent draft.
 
 Earlier W52 attempts failed EV-QUAL-02 on the Payments quote (a withdrawal-style "settlement" mention, then a rare UPI-restriction complaint, then a messy run-on naming a competitor). Fixes: tighter theme lexicons, quote ranking for single-theme, tidy, competitor-free, typical complaints, and passing the chosen quotes into the LLM prompt so insights match them.
 
@@ -102,7 +102,7 @@ Earlier W52 attempts failed EV-QUAL-02 on the Payments quote (a withdrawal-style
 | The note shows 3 actions whose counts match the clusters | EV-GATE-10, EV-QUAL-03 | Pass |
 | The note is one page and ≤ 250 words | EV-GATE-11, EV-QUAL-04 | Pass (226 words) |
 | The Doc a stakeholder opens matches that note | EV-DEL-03 | Pass (MCP read-back, and operator opened the Doc) |
-| A Gmail draft to self or an alias contains the note or links to the Doc | EV-DEL-04 | Pass (draft to `aiawtomation@gmail.com`) |
+| A Gmail draft to self or an alias contains the note or links to the Doc | EV-DEL-04 | Pass (draft to the configured recipient) |
 | The draft was not sent | EV-DEL-04 | Pass (operator confirmed the Gmail draft) |
 | No username, email, device id, or reviewer name appears in the processed data, the note, the Doc, or the draft | EV-GATE-03, EV-GATE-05, EV-GATE-06, EV-DEL-04 | Pass |
 | No OAuth or Google REST client exists in `src/` | EV-DEL-01, EV-DEL-06 | Pass |

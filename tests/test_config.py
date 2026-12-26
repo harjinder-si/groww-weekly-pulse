@@ -125,6 +125,38 @@ def test_missing_required_column_field_fails() -> None:
     assert exc_info.value.reason == "column_map_missing_field:date"
 
 
+def test_committed_config_keeps_recipient_out_of_git() -> None:
+    assert _base_raw()["recipient"] == ""
+
+
+def test_blank_recipient_reads_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    raw = _base_raw()
+    monkeypatch.setenv("PULSE_RECIPIENT", "ops@groww-team.in")
+    assert validate_raw_config(raw, project_root=tmp_path).recipient == "ops@groww-team.in"
+
+
+def test_blank_recipient_reads_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    raw = _base_raw()
+    monkeypatch.delenv("PULSE_RECIPIENT", raising=False)
+    (tmp_path / ".env").write_text('PULSE_RECIPIENT="desk@groww-team.in"\n', encoding="utf-8")
+    assert validate_raw_config(raw, project_root=tmp_path).recipient == "desk@groww-team.in"
+
+
+def test_yaml_recipient_wins_over_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    raw = _base_raw()
+    raw["recipient"] = "yaml@groww-team.in"
+    monkeypatch.setenv("PULSE_RECIPIENT", "env@groww-team.in")
+    assert validate_raw_config(raw, project_root=tmp_path).recipient == "yaml@groww-team.in"
+
+
+def test_missing_recipient_everywhere_fails(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    raw = _base_raw()
+    monkeypatch.delenv("PULSE_RECIPIENT", raising=False)
+    with pytest.raises(ConfigError) as exc_info:
+        validate_raw_config(raw, project_root=tmp_path)
+    assert exc_info.value.reason == "recipient_missing_or_invalid"
+
+
 def test_production_export_path_is_not_fixtures() -> None:
     config = load_config()
     export = config.export_path.resolve()

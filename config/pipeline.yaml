@@ -9,7 +9,8 @@ pulse_theme_count: 3
 quote_count: 3
 action_count: 3
 max_words: 250
-recipient: aiawtomation@gmail.com
+# Leave blank to read PULSE_RECIPIENT from the environment or the gitignored .env.
+recipient: ""
 export_path: data/inbox/
 
 # Operator run mode: local (gate only) or deliver (Docs + Gmail after gate).

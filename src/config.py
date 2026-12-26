@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Mapping, Optional
@@ -17,6 +18,9 @@ MAX_WINDOW_WEEKS = 12
 REQUIRED_MAX_THEMES = 5
 
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "pipeline.yaml"
+
+# Used when pipeline.yaml leaves `recipient` blank, so the mailbox stays out of git.
+RECIPIENT_ENV = "PULSE_RECIPIENT"
 
 
 class ConfigError(ValueError):
@@ -109,6 +113,29 @@ def _require_str(raw: Mapping[str, Any], key: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ConfigError(f"{key}_missing_or_invalid")
     return value.strip()
+
+
+def _dotenv_value(name: str, path: Path) -> str:
+    if not path.is_file():
+        return ""
+    for line in path.read_text(encoding="utf-8").splitlines():
+        key, sep, value = line.strip().partition("=")
+        if sep and key.strip().removeprefix("export ").strip() == name:
+            return value.strip().strip("'\"")
+    return ""
+
+
+def _resolve_recipient(raw: Mapping[str, Any], root: Path) -> str:
+    """Yaml value wins; a blank yaml value falls back to PULSE_RECIPIENT (env, then .env)."""
+    value = raw.get("recipient")
+    if value is not None and not isinstance(value, str):
+        raise ConfigError("recipient_missing_or_invalid")
+    if value and value.strip():
+        return value.strip()
+    fallback = os.environ.get(RECIPIENT_ENV, "").strip() or _dotenv_value(RECIPIENT_ENV, root / ".env")
+    if not fallback:
+        raise ConfigError("recipient_missing_or_invalid")
+    return fallback
 
 
 def _require_int(raw: Mapping[str, Any], key: str) -> int:
@@ -292,7 +319,7 @@ def validate_raw_config(raw: Mapping[str, Any], *, project_root: Optional[Path] 
         quote_count=_require_int(raw, "quote_count"),
         action_count=_require_int(raw, "action_count"),
         max_words=_require_int(raw, "max_words"),
-        recipient=_require_str(raw, "recipient"),
+        recipient=_resolve_recipient(raw, root),
         export_path=export_path,
         columns=_parse_columns(raw),
         identity_columns=_parse_identity_columns(raw),

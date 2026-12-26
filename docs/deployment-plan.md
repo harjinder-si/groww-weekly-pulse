@@ -30,8 +30,8 @@ The two Railway services stay separate. The MCP service is already deployed. Thi
 
 | Field | Value |
 | --- | --- |
-| Host | `mcp-email-docs-production-eedf15f6.up.railway.app` |
-| MCP URL | `https://mcp-email-docs-production-eedf15f6.up.railway.app/mcp` |
+| Host | `<mcp-service>.up.railway.app` (kept out of this repo) |
+| MCP URL | `https://<mcp-service>.up.railway.app/mcp`. The real URL lives in the agent MCP config |
 | Auth | Bearer token on the agent’s MCP connector. Store it in the agent MCP config, never in this repo, never on the pulse service |
 | Unauthenticated request | `401`. That is the expected closed door |
 
@@ -83,7 +83,7 @@ Checked against [Railway Free](https://docs.railway.com/pricing/free-plan), [vol
 | Trial volumes deleted 30 days after trial credits expire | After the trial, switch to Free or Hobby so the volume stays. |
 | No custom domain on Free container services | Use the `*.up.railway.app` URL. |
 
-`config/pipeline.yaml` lives in the app image, not on the volume. Hosted UI saves of `window_weeks`, `recipient`, `default_run_mode`, and `llm.enabled` last until the next sleep or redeploy. Put the durable values in the committed yaml.
+`config/pipeline.yaml` lives in the app image, not on the volume. Hosted UI saves of `window_weeks`, `recipient`, `default_run_mode`, and `llm.enabled` last until the next sleep or redeploy. Put the durable values in the committed yaml, except the recipient, which stays in the `PULSE_RECIPIENT` variable.
 
 Durable copies of a week live in three places:
 
@@ -170,7 +170,7 @@ Hosting without auth would expose the review browser, recipient, delivery ids, S
 
 ### D4 — Delivery stays on Railway MCP
 
-Hosted `prepare` writes `data/out/delivery.json` on the volume. The agent still creates the Doc and the draft by calling `https://mcp-email-docs-production-eedf15f6.up.railway.app/mcp`.
+Hosted `prepare` writes `data/out/delivery.json` on the volume. The agent still creates the Doc and the draft by calling the Railway MCP URL from its connector config.
 
 Operator path after a hosted gate pass:
 
@@ -265,10 +265,10 @@ D1 and D3 already passed on the Render-oriented hosted process. Railway D1 still
 
 - Railway workspace on the **Free** plan, with room for the pulse service beside the existing MCP service if they share a workspace. Free allows 1 project and 3 services.
 - Git repo Railway can read. `data/inbox`, `data/processed`, `data/out`, and `data/runs` stay gitignored. The volume holds the live copies.
-- `recipient` in config is a real mailbox. `allow_short_export: false`. Durable hybrid keys (`window_weeks`, `recipient`, `default_run_mode`, `llm.enabled`) live in committed yaml.
+- The recipient is a real mailbox, set as `PULSE_RECIPIENT` in Railway variables (and in the local `.env`). The committed yaml leaves `recipient` blank so the address stays out of git. `allow_short_export: false`. Durable hybrid keys (`window_weeks`, `default_run_mode`, `llm.enabled`) live in committed yaml.
 - Operator token generated and stored outside the repo.
 - Local weekly path still passes on the current machine.
-- Agent MCP config points `google-workspace` at `https://mcp-email-docs-production-eedf15f6.up.railway.app/mcp` with the bearer header. Connector lists `create_google_doc`, `replace_google_doc_body`, `get_google_doc`, and `create_gmail_draft`.
+- Agent MCP config points `google-workspace` at the Railway MCP URL (`https://<mcp-service>.up.railway.app/mcp`) with the bearer header. Connector lists `create_google_doc`, `replace_google_doc_body`, `get_google_doc`, and `create_gmail_draft`.
 
 **Done when.** D1 can start. A down MCP connector still allows a hosted local run. Deliver waits until the four tools answer.
 
@@ -301,7 +301,7 @@ python src/web.py
 | Fetch, ingest, redact, theme, compose, gate | Hosted desk Start run, or local CLI |
 | Read the note | Hosted `/pulse` after wake, or local `data/out/pulse.txt` |
 | Keep the week | Railway volume `/app/data` |
-| Publish Doc and create draft | Agent session → Railway MCP at `https://mcp-email-docs-production-eedf15f6.up.railway.app/mcp` |
+| Publish Doc and create draft | Agent session → Railway MCP (URL in the agent connector config) |
 | Record ids | Hosted desk, or local `python src/deliver.py record-*` |
 | After sleep | Wake the service. `/pulse` still has the note. The Doc is the copy that does not need a wake |
 | Acceptance | `get_google_doc` through Railway MCP, then `python src/acceptance.py` on the hosted or local copies, plus human QUAL scores |

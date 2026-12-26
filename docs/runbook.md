@@ -7,7 +7,7 @@ Python never calls Google. Docs and Gmail are reached by the agent through the G
 ## Before the first run
 
 - Python 3.12 with `pip install -e .[dev]` (or `pip install -r requirements.txt google-play-scraper==1.2.7`).
-- `config/pipeline.yaml`: `package_id: com.nextbillion.groww`, `window_weeks` 8–12, `recipient` set to a real mailbox or alias, `allow_short_export: false`.
+- `config/pipeline.yaml`: `package_id: com.nextbillion.groww`, `window_weeks` 8–12, `allow_short_export: false`. Leave `recipient` blank in the yaml and set the real mailbox or alias as `PULSE_RECIPIENT=...` in the gitignored `.env` (or the environment). A non-blank yaml `recipient` overrides it.
 - Optional LLM wording: set `GROQ_API_KEY` in the environment, or put `GROQ_API_KEY=...` in a `.env` file at the project root (gitignored). Without it the note uses code-built text.
 - Deliver mode only: the Google Workspace MCP connector is connected and authenticated in Grok Build.
 
@@ -96,7 +96,7 @@ The pulse app runs on Railway with a volume mounted at `/app/data`. Local CLI an
 | Health | https://groww-weekly-pulse-production.up.railway.app/health |
 | Operator desk | https://groww-weekly-pulse-production.up.railway.app/ |
 | Stakeholder pulse | https://groww-weekly-pulse-production.up.railway.app/pulse |
-| Google Workspace MCP | https://mcp-email-docs-production-eedf15f6.up.railway.app/mcp |
+| Google Workspace MCP | `https://<mcp-service>.up.railway.app/mcp` (real URL in the agent MCP connector config) |
 
 `PULSE_OPERATOR_TOKEN` lives in the Railway service variables. Keep a copy outside this repo. Do not commit it or print it. The MCP bearer stays in the agent connector only.
 
@@ -113,8 +113,8 @@ Railway Free sleeps after 5–10 minutes without outbound traffic. This workspac
 
 Python never calls Google. The pulse service does not hold the MCP bearer token. If the connector is missing or returns 401, keep the volume artifacts and stop. There is no REST fallback. Mail is never sent.
 
-Config yaml lives in the app image, not on the volume. Hosted saves of `window_weeks`, `recipient`, `default_run_mode`, and `llm.enabled` last until sleep or redeploy. Durable values stay in the committed `config/pipeline.yaml`.
+Config yaml lives in the app image, not on the volume. Hosted saves of `window_weeks`, `recipient`, `default_run_mode`, and `llm.enabled` last until sleep or redeploy. Durable values stay in the committed `config/pipeline.yaml`. The recipient comes from the `PULSE_RECIPIENT` Railway variable.
 
 Deploys come from GitHub: the pulse service is connected to `harjinder-si/groww-weekly-pulse` on `main`, so every push to `main` redeploys. Do not push while a hosted run is in progress; the redeploy restarts the service and the run must be started again. `railway up` from this folder still works as a manual fallback.
 
-New Railway services cannot opt into Config as Code (`railway.json`). On first deploy, set start command `python src/web.py` and health check `/health` on the service, attach the volume at `/app/data`, and set `PULSE_HOSTED=1`, `PULSE_OPERATOR_TOKEN`, and optional `GROQ_API_KEY` in Railway variables.
+New Railway services cannot opt into Config as Code (`railway.json`). On first deploy, set start command `python src/web.py` and health check `/health` on the service, attach the volume at `/app/data`, and set `PULSE_HOSTED=1`, `PULSE_OPERATOR_TOKEN`, `PULSE_RECIPIENT`, and optional `GROQ_API_KEY` in Railway variables.
