@@ -224,6 +224,40 @@ th { color: var(--muted); font-weight: 560; }
 .score-field { min-width: 140px; }
 .next-step { margin-top: 14px; }
 
+.flow { margin-bottom: 22px; }
+.flow:empty { display: none; }
+.flow-steps {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.flow-step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 560;
+  background: #eee7da;
+  color: var(--muted);
+}
+.flow-mark { font-size: 12px; }
+.flow-step.done { background: #e7efe9; color: var(--accent); }
+.flow-step.current { background: var(--accent); color: white; }
+.flow-step.failed { background: var(--bad); color: white; }
+.flow-next {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 0;
+}
+.flow-next p { margin: 4px 0 0; }
+
 .lock { font-size: 12px; color: var(--muted); }
 .readonly-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 18px; }
 .readonly-grid div { border-bottom: 1px solid var(--line); padding: 6px 0; }

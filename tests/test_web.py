@@ -32,6 +32,7 @@ from src.web_data import (
     public_page_payload,
     save_editable_config,
     save_quality,
+    workflow_payload,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -258,6 +259,113 @@ def _seed_gated_artifacts(root: Path) -> None:
         ),
         encoding="utf-8",
     )
+
+
+QUAL_FIT = {f"EV-QUAL-0{n}": "fit" for n in range(1, 5)}
+
+
+def _update_record(root: Path, **fields: object) -> None:
+    path = root / "data" / "runs" / "2026-W52.json"
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record.update(fields)
+    path.write_text(json.dumps(record), encoding="utf-8")
+
+
+def _write_quality(root: Path, items: dict[str, str], updated_at: str) -> None:
+    _write_json(
+        root / "data" / "runs" / "2026-W52.quality.json",
+        {"week": "2026-W52", "items": items, "updated_at": updated_at},
+    )
+
+
+def _statuses(flow: dict) -> dict[str, str]:
+    return {step["id"]: step["status"] for step in flow["steps"]}
+
+
+def test_workflow_starts_at_run_without_a_note(tmp_path: Path) -> None:
+    (tmp_path / "config").mkdir(parents=True)
+    shutil.copy(ROOT / "config" / "pipeline.yaml", tmp_path / "config" / "pipeline.yaml")
+    flow = workflow_payload(tmp_path)
+    assert flow["current"] == "run"
+    assert flow["next"]["view"] == "week"
+    assert flow["final_unlocked"] is False
+
+
+def test_workflow_failed_run_points_back_to_this_week(tmp_path: Path) -> None:
+    _seed_project(tmp_path)
+    _seed_gated_artifacts(tmp_path)
+    flow = workflow_payload(tmp_path, {"status": "fail", "message": "run failed at fetch: timeout"})
+    assert flow["current"] == "run"
+    assert _statuses(flow)["run"] == "failed"
+    assert "timeout" in flow["next"]["detail"]
+
+
+def test_workflow_asks_for_scores_then_rerun_on_unfit(tmp_path: Path) -> None:
+    _seed_project(tmp_path)
+    _seed_gated_artifacts(tmp_path)
+    flow = workflow_payload(tmp_path)
+    assert flow["current"] == "score"
+    assert flow["next"]["view"] == "gate"
+    save_quality(tmp_path, {**QUAL_FIT, "EV-QUAL-02": "unfit"})
+    flow = workflow_payload(tmp_path)
+    assert _statuses(flow)["score"] == "failed"
+    assert flow["next"]["rerun"] is True
+
+
+def test_workflow_ignores_final_scores_before_doc_and_draft_exist(tmp_path: Path) -> None:
+    _seed_project(tmp_path)
+    _seed_gated_artifacts(tmp_path)
+    _update_record(tmp_path, last_step="docs_pending")
+    save_quality(tmp_path, {**QUAL_FIT, "EV-DEL-03": "fail", "EV-DEL-04": "fail"})
+    flow = workflow_payload(tmp_path)
+    assert flow["current"] == "doc"
+    assert _statuses(flow)["doc"] == "current"
+    assert flow["next"]["view"] == "delivery"
+    assert flow["final_unlocked"] is False
+
+
+def test_workflow_doc_done_asks_for_draft(tmp_path: Path) -> None:
+    _seed_project(tmp_path)
+    _seed_gated_artifacts(tmp_path)
+    _update_record(
+        tmp_path,
+        last_step="docs_done",
+        doc_id="doc-1",
+        doc_url="https://docs.google.com/document/d/doc-1/edit",
+    )
+    save_quality(tmp_path, QUAL_FIT)
+    flow = workflow_payload(tmp_path)
+    assert flow["current"] == "draft"
+    assert _statuses(flow)["doc"] == "done"
+
+
+def test_workflow_final_check_counts_only_scores_after_the_draft(tmp_path: Path) -> None:
+    _seed_project(tmp_path)
+    _seed_gated_artifacts(tmp_path)
+    _update_record(
+        tmp_path,
+        last_step="complete",
+        doc_id="doc-1",
+        doc_url="https://docs.google.com/document/d/doc-1/edit",
+        draft_id="draft-9",
+        finished_at="2026-12-28T15:00:00+00:00",
+    )
+    all_fit = {**QUAL_FIT, "EV-DEL-03": "fit", "EV-DEL-04": "fit"}
+    _write_quality(tmp_path, all_fit, "2026-12-28T14:00:00+00:00")
+    flow = workflow_payload(tmp_path)
+    assert flow["current"] == "final"
+    assert flow["final_unlocked"] is True
+    assert flow["final_scores_current"] is False
+
+    _write_quality(tmp_path, {**all_fit, "EV-DEL-03": "fail"}, "2026-12-28T16:00:00+00:00")
+    flow = workflow_payload(tmp_path)
+    assert _statuses(flow)["final"] == "failed"
+    assert flow["next"]["view"] == "delivery"
+
+    _write_quality(tmp_path, all_fit, "2026-12-28T16:30:00+00:00")
+    flow = workflow_payload(tmp_path)
+    assert flow["current"] == "accepted"
+    assert set(_statuses(flow).values()) == {"done"}
 
 
 class _Server:

@@ -6,6 +6,7 @@ const topWeek = document.getElementById("top-week");
 const topTitle = document.getElementById("top-title");
 const refreshBtn = document.getElementById("refresh-btn");
 const refreshStamp = document.getElementById("refresh-stamp");
+const flow = document.getElementById("flow");
 
 const state = {
   overview: null,
@@ -224,10 +225,11 @@ function runPanel(overview) {
         <label class="field">Run date (window end)<input type="date" id="run-date"></label>
         <label class="field">Mode
           <select id="run-mode">
-            <option value="local">local — gate only</option>
-            <option value="deliver">deliver — prepare Docs/Gmail payload after gate</option>
+            <option value="local">Build note only (local)</option>
+            <option value="deliver">Build note and prepare delivery (deliver)</option>
           </select>
         </label>
+        <p class="muted">Neither mode creates the Google Doc or the Gmail draft. After the run, follow the next step shown at the top of the page.</p>
         <div class="row">
           <button class="btn" id="run-btn" type="button" ${overview.run && overview.run.status === "running" ? "disabled" : ""}>Start run</button>
         </div>
@@ -345,12 +347,10 @@ function renderReviewDesk(gate) {
       </div>`
     )
     .join("");
-  const draftTo = desk.draft_to || (desk.recipient ? [desk.recipient] : []);
-  const draftToLabel = Array.isArray(draftTo) ? draftTo.join(", ") : String(draftTo || desk.recipient || "—");
   return `
     <section class="card" style="margin-top:14px">
       <h2>Human quality desk</h2>
-      <p>Evidence first, then the score. Each eval stays on this Gate page so the operator does not jump between Pulse, Reviews, Themes, the Doc, and Gmail.</p>
+      <p>Evidence first, then the score. Each eval stays on this Gate page so the operator does not jump between Pulse, Reviews, and Themes.</p>
       <div class="eval-grid">
         ${evalDeskCard("EV-QUAL-01", items["EV-QUAL-01"], "Does this review belong to that theme?", qual01 || "<p>No quotes yet.</p>")}
         ${evalDeskCard("EV-QUAL-02", items["EV-QUAL-02"], "Is this quote typical, not a one-off?", qual02 || "<p>No quotes yet.</p>")}
@@ -361,9 +361,42 @@ function renderReviewDesk(gate) {
           "Can I restate 3 themes, 3 quotes, 3 actions after one read?",
           `<pre class="note-preview">${escapeHtml(desk.note_text || "No note yet.")}</pre>`
         )}
+      </div>
+      <p class="muted" style="margin-top:12px">The Doc and draft checks (EV-DEL-03, EV-DEL-04) are on the Final check tab once both exist.</p>
+      <div class="row" style="margin-top:12px"><button class="btn" id="save-quality" type="button">Save quality scores</button></div>
+      ${savedNotice()}
+    </section>
+  `;
+}
+
+function savedNotice() {
+  return state.qualitySavedAt
+    ? `<div class="notice ok" id="quality-saved">Saved ${escapeHtml(formatWhen(state.qualitySavedAt))}. The next step is shown at the top of the page.</div>`
+    : "";
+}
+
+function renderFinal(gate, workflow) {
+  const desk = gate.review_desk || {};
+  const items = Object.fromEntries(((gate.quality || {}).items || []).map((item) => [item.eval, item]));
+  if (!workflow || !workflow.final_unlocked) {
+    return `<section class="card">
+      <h2>Final check</h2>
+      <div class="notice">Locked until the Google Doc and the Gmail draft are both recorded on the Delivery tab. There is nothing to check yet, so scores saved now would not count.</div>
+    </section>`;
+  }
+  // Scores saved before the current draft was recorded belong to an older Doc or draft.
+  const current = (item) =>
+    item && !workflow.final_scores_current ? { ...item, result: "pending" } : item;
+  const draftTo = desk.draft_to || (desk.recipient ? [desk.recipient] : []);
+  const draftToLabel = Array.isArray(draftTo) ? draftTo.join(", ") : String(draftTo || desk.recipient || "—");
+  return `
+    <section class="card">
+      <h2>Final check</h2>
+      <p>Open the Doc and the Gmail draft, compare them with the note, then score both.</p>
+      <div class="eval-grid">
         ${evalDeskCard(
           "EV-DEL-03",
-          items["EV-DEL-03"],
+          current(items["EV-DEL-03"]),
           "Does the opened Doc match?",
           `<div class="grid two">
             <article class="evidence">
@@ -379,7 +412,7 @@ function renderReviewDesk(gate) {
         )}
         ${evalDeskCard(
           "EV-DEL-04",
-          items["EV-DEL-04"],
+          current(items["EV-DEL-04"]),
           "Is it unsent and addressed correctly?",
           `<article class="evidence">
             <p>Draft id: ${escapeHtml(desk.draft_id || "not recorded")}</p>
@@ -389,23 +422,43 @@ function renderReviewDesk(gate) {
           </article>`
         )}
       </div>
-      <div class="row" style="margin-top:12px"><button class="btn" id="save-quality" type="button">Save quality scores</button></div>
-      ${state.qualitySavedAt ? `<div class="notice ok" id="quality-saved">Saved ${escapeHtml(formatWhen(state.qualitySavedAt))}</div>` : ""}
-      ${renderNextStep(gate.next_step)}
+      <div class="row" style="margin-top:12px"><button class="btn" id="save-quality" type="button">Save final check</button></div>
+      ${savedNotice()}
     </section>
   `;
 }
 
-function renderNextStep(step) {
-  if (!step) return "";
-  const rerun = step.rerun
-    ? `<div class="row" style="margin-top:10px"><button class="btn" id="rerun-classification" type="button">Rerun themes and classification</button></div>`
+function renderFlow(workflow) {
+  if (!flow) return;
+  if (!workflow) {
+    flow.innerHTML = "";
+    return;
+  }
+  const marks = { done: "✔", current: "●", failed: "!", todo: "○" };
+  const steps = (workflow.steps || [])
+    .map(
+      (step, index) =>
+        `<li class="flow-step ${step.status}"><span class="flow-mark">${marks[step.status] || "○"}</span>${index + 1} ${escapeHtml(step.label)}</li>`
+    )
+    .join("");
+  const next = workflow.next || {};
+  const onView = next.view && next.view === currentView();
+  const go = next.view && next.label && !onView
+    ? `<a class="btn" href="#${escapeHtml(next.view)}">${escapeHtml(next.label)}</a>`
     : "";
-  return `<div class="notice ${step.rerun ? "bad" : "ok"} next-step" id="next-step">
-    <strong>${escapeHtml(step.title || "Next step")}</strong>
-    <p>${escapeHtml(step.detail || "")}</p>
-    ${rerun}
-  </div>`;
+  const rerun = next.rerun
+    ? `<button class="btn" id="rerun-classification" type="button">Rerun themes and classification</button>`
+    : "";
+  const failed = (workflow.steps || []).some((step) => step.status === "failed");
+  flow.innerHTML = `
+    <ol class="flow-steps">${steps}</ol>
+    <div class="notice ${failed ? "bad" : "ok"} flow-next" id="next-step">
+      <div>
+        <strong>Next: ${escapeHtml(next.title || "")}</strong>
+        <p>${escapeHtml(next.detail || "")}</p>
+      </div>
+      ${go || rerun ? `<div class="row">${rerun}${go}</div>` : ""}
+    </div>`;
 }
 
 function renderGate(gate) {
@@ -631,6 +684,7 @@ async function loadView() {
     setRunPill(overview.run);
     state.lastRefreshedAt = new Date();
     setRefreshStamp(state.lastRefreshedAt);
+    renderFlow(overview.workflow);
     if (name === "week") view.innerHTML = renderWeek(overview);
     else if (name === "pulse") {
       const payload = await api("/api/pulse");
@@ -644,6 +698,7 @@ async function loadView() {
       if (state.reviews.q) params.set("q", state.reviews.q);
       view.innerHTML = renderReviews(await api(`/api/reviews?${params}`));
     } else if (name === "delivery") view.innerHTML = renderDelivery(await api("/api/delivery"));
+    else if (name === "final") view.innerHTML = renderFinal(await api("/api/gate"), overview.workflow);
     else if (name === "history") view.innerHTML = renderHistory(await api("/api/history"));
     else if (name === "config") view.innerHTML = renderConfig(await api("/api/config"));
     else view.innerHTML = empty("Unknown view.");

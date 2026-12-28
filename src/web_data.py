@@ -29,6 +29,11 @@ from src.config import (
 )
 from src.deliver import (
     DELIVERY_FILENAME,
+    STEP_COMPLETE,
+    STEP_DOCS_DONE,
+    STEP_DOCS_FAILED,
+    STEP_DOCS_PENDING,
+    STEP_GMAIL_FAILED,
     DeliverError,
     check_gate,
     iso_week_key,
@@ -610,6 +615,207 @@ def save_quality(root: Path, results: Mapping[str, Any]) -> dict[str, Any]:
     return saved
 
 
+WORKFLOW_STEPS = (
+    ("run", "Run"),
+    ("score", "Score note"),
+    ("doc", "Create Doc"),
+    ("draft", "Create draft"),
+    ("final", "Final check"),
+    ("accepted", "Accepted"),
+)
+
+
+def _parse_iso(value: Any) -> Optional[datetime]:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def _next(
+    title: str,
+    detail: str,
+    view: Optional[str],
+    *,
+    label: Optional[str] = None,
+    rerun: bool = False,
+) -> dict[str, Any]:
+    return {"title": title, "detail": detail, "view": view, "label": label, "rerun": rerun}
+
+
+def workflow_payload(root: Path, run_state: Optional[Mapping[str, Any]] = None) -> dict[str, Any]:
+    """One answer to "which step is this week on, and what do I do next?" for every tab."""
+    pulse = _read_json(root / "data" / "out" / PULSE_JSON_FILENAME)
+    week = current_week(root, pulse) if pulse else None
+    record = load_run_record(root, week) if week else None
+    rec = record.to_dict() if record else {}
+    run = dict(run_state or {})
+    quality = quality_payload(root, week)
+    results = {item["eval"]: item["result"] for item in quality["items"]}
+    last_step = rec.get("last_step")
+
+    # A deliver-mode run whose gate passed but whose prepare step failed is a delivery problem, not a run problem.
+    run_failed = run.get("status") == "fail" and run.get("gate_result") != "pass"
+    running = run.get("status") == "running"
+    gate_passed = bool(pulse) and rec.get("gate_result") == "pass" and not run_failed and not running
+    qual_failed = [eval_id for eval_id in _QUAL_EVALS if results.get(eval_id) in _QUALITY_FAIL]
+    qual_fit = all(results.get(eval_id) in _QUALITY_FIT for eval_id in _QUAL_EVALS)
+    doc_done = last_step in {STEP_DOCS_DONE, STEP_GMAIL_FAILED, STEP_COMPLETE} and bool(rec.get("doc_url"))
+    draft_done = last_step == STEP_COMPLETE and bool(rec.get("draft_id"))
+    # A final score only counts when it was saved after the current draft was recorded.
+    scored_at = _parse_iso(quality.get("updated_at"))
+    drafted_at = _parse_iso(rec.get("finished_at"))
+    final_scores_current = bool(draft_done and scored_at and (drafted_at is None or scored_at >= drafted_at))
+    final = {
+        eval_id: (results.get(eval_id, "pending") if final_scores_current else "pending")
+        for eval_id in _DEL_EVALS
+    }
+    final_failed = [eval_id for eval_id, value in final.items() if value in _QUALITY_FAIL]
+    final_fit = all(value in _QUALITY_FIT for value in final.values())
+
+    done = {
+        "run": gate_passed,
+        "score": gate_passed and qual_fit,
+        "doc": doc_done,
+        "draft": draft_done,
+        "final": draft_done and final_fit,
+        "accepted": gate_passed and qual_fit and draft_done and final_fit,
+    }
+    current = next((step_id for step_id, _ in WORKFLOW_STEPS if not done[step_id]), "accepted")
+    failed_here = False
+
+    if current == "run":
+        if running:
+            step = _next("A run is in progress", "Keep this page open until the run finishes.", None)
+        elif run_failed:
+            failed_here = True
+            step = _next(
+                "The last run failed",
+                f"{run.get('message') or 'The run stopped.'} Fix the cause, then start the run again on This week.",
+                "week",
+                label="Go to This week",
+            )
+        elif pulse and rec.get("gate_result") == "fail":
+            failed_here = True
+            step = _next(
+                "The gate failed",
+                "The note did not pass its checks. Start a new run on This week.",
+                "week",
+                label="Go to This week",
+            )
+        else:
+            step = _next(
+                "Build this week's note",
+                "Start a run on This week. Either mode works; neither one creates the Doc or the draft.",
+                "week",
+                label="Go to This week",
+            )
+    elif current == "score":
+        if qual_failed:
+            failed_here = True
+            step = _next(
+                "A note check did not fit",
+                f"{', '.join(qual_failed)} did not fit. Rerun themes and classification, then score the new note.",
+                "gate",
+                label="Go to Gate",
+                rerun=True,
+            )
+        else:
+            step = _next(
+                "Score the note",
+                "On the Gate tab, score EV-QUAL-01 to EV-QUAL-04 from the evidence, then save.",
+                "gate",
+                label="Go to Gate",
+            )
+    elif current == "doc":
+        payload = _read_json(root / "data" / "out" / DELIVERY_FILENAME) or {}
+        docs = payload.get("docs") if isinstance(payload.get("docs"), dict) else {}
+        if last_step == STEP_DOCS_PENDING:
+            action = docs.get("action") or ("update" if rec.get("doc_id") else "create")
+            verb = "Update the existing Google Doc" if action == "update" else "Create the Google Doc"
+            step = _next(
+                verb,
+                "In an agent session, ask the agent to follow delivery.json for this week. "
+                "Then paste the Doc id and link under Delivery → Record Doc.",
+                "delivery",
+                label="Go to Delivery",
+            )
+        elif last_step == STEP_DOCS_FAILED:
+            failed_here = True
+            step = _next(
+                "The last Doc attempt failed",
+                "Click Prepare delivery on the Delivery tab to try the Doc again.",
+                "delivery",
+                label="Go to Delivery",
+            )
+        else:
+            step = _next(
+                "Prepare delivery",
+                "Click Prepare delivery on the Delivery tab. It writes the instructions for the Doc and the draft.",
+                "delivery",
+                label="Go to Delivery",
+            )
+    elif current == "draft":
+        if last_step == STEP_GMAIL_FAILED:
+            failed_here = True
+            step = _next(
+                "The last draft attempt failed",
+                "Click Prepare delivery on the Delivery tab. It keeps the Doc and asks only for a new draft.",
+                "delivery",
+                label="Go to Delivery",
+            )
+        else:
+            step = _next(
+                "Create the unsent Gmail draft",
+                "In an agent session, ask the agent to create the draft from delivery.json. Mail is never sent. "
+                "Then paste the draft id under Delivery → Record draft.",
+                "delivery",
+                label="Go to Delivery",
+            )
+    elif current == "final":
+        if final_failed:
+            failed_here = True
+            what = "The Doc did not match the note" if "EV-DEL-03" in final_failed else "The draft was not right"
+            step = _next(
+                what,
+                "Click Prepare delivery to update the same Doc, record it, create a new unsent draft, "
+                "record it, then score Final check again.",
+                "delivery",
+                label="Go to Delivery",
+            )
+        else:
+            step = _next(
+                "Check the Doc and the draft",
+                "Open the Doc and the Gmail draft, then score EV-DEL-03 and EV-DEL-04 on Final check.",
+                "final",
+                label="Go to Final check",
+            )
+    else:
+        step = _next("This week is accepted", "The note, the Doc, and the draft all fit. Mail is never sent.", None)
+
+    current_index = [step_id for step_id, _ in WORKFLOW_STEPS].index(current)
+    steps = []
+    for index, (step_id, label) in enumerate(WORKFLOW_STEPS):
+        if step_id == current and current != "accepted":
+            status = "failed" if failed_here else "current"
+        elif index < current_index or current == "accepted":
+            status = "done"
+        else:
+            status = "todo"
+        steps.append({"id": step_id, "label": label, "status": status})
+    return {
+        "week": week,
+        "current": current,
+        "steps": steps,
+        "next": step,
+        "final_unlocked": draft_done,
+        "final_scores_current": final_scores_current,
+    }
+
+
 def _llm_key_present(cfg: PipelineConfig, root: Path) -> bool:
     name = cfg.llm.api_key_env
     if os.environ.get(name, "").strip():
@@ -830,6 +1036,7 @@ def overview_payload(root: Path, run_state: Optional[Mapping[str, Any]] = None) 
         "inbox_export_present": inbox.is_file(),
         "run": dict(run_state or {"status": "idle"}),
         "stakeholder_path": "/pulse",
+        "workflow": workflow_payload(root, run_state),
     }
 
 
