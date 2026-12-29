@@ -4,13 +4,14 @@ Host the operator console and the stakeholder pulse page on **Railway Free**, wi
 
 This is a post-acceptance hosting plan. Local CLI and localhost console stay valid. Mail is never sent. Python still never calls Google.
 
-## Two Railway services
+## Railway services
 
 | Piece | Where | Job |
 | --- | --- | --- |
-| Pulse pipeline, operator desk, `/pulse` | Railway Free web service + volume | Fetch, gate, keep the week, serve the note |
+| Pulse pipeline, operator desk, `/pulse` | Railway web service + volume | Fetch, gate, keep the week, serve the note |
 | Google Workspace MCP | Railway | Create/update the Doc, read it back, create the Gmail draft |
-| Agent session | Cursor / Grok Build, with the Railway MCP connected | After the gate, call Docs and Gmail tools, then record ids |
+| Delivery worker | Separate Railway service | After Create Doc or Create draft, call MCP and record ids |
+| Agent session | Cursor / Grok Build, with the Railway MCP connected | Fallback if the worker is down |
 
 ```mermaid
 flowchart LR
@@ -22,9 +23,9 @@ flowchart LR
   mcp --> draft[Gmail draft]
 ```
 
-The pulse service stops at the artifact. The agent calls Railway MCP. Google credentials stay on the MCP connector. The pulse service does not receive a Google OAuth client, a Google REST client, or the MCP bearer token.
+The pulse service stops at the artifact. The delivery worker, or an agent fallback, calls Railway MCP. Google credentials stay on the MCP connector. The pulse service does not receive a Google OAuth client, a Google REST client, or the MCP bearer token. The worker holds the operator token and the MCP bearer in its own Railway variables.
 
-The two Railway services stay separate. The MCP service is already deployed. This plan adds the pulse app. It does not put Docs or Gmail credentials on the pulse service, and it does not call MCP from `src/`.
+The pulse app, MCP, and worker stay separate processes. This plan does not put Docs or Gmail credentials on the pulse service, and it does not call MCP from `src/`.
 
 ### Railway MCP
 

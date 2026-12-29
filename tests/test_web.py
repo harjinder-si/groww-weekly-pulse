@@ -384,9 +384,12 @@ def test_delivery_after_a_failed_doc_only_allows_prepare() -> None:
 
 def test_delivery_buttons_follow_the_step() -> None:
     assert _enabled(delivery_actions(True, "validate")) == {"prepare"}
-    assert _enabled(delivery_actions(True, "docs_pending")) == {"record_doc", "record_doc_failed"}
+    assert _enabled(delivery_actions(True, "docs_pending")) == {"create_doc", "record_doc", "record_doc_failed"}
     assert "already prepared" in delivery_actions(True, "docs_pending")["prepare"]["reason"]
-    assert _enabled(delivery_actions(True, "docs_done")) == {"record_draft", "record_draft_failed"}
+    assert _enabled(delivery_actions(True, "docs_pending", scores_fit=False)) == {"record_doc", "record_doc_failed"}
+    assert "Score the note" in delivery_actions(True, "docs_pending", scores_fit=False)["create_doc"]["reason"]
+    assert _enabled(delivery_actions(True, "docs_pending", job_active=True)) == set()
+    assert _enabled(delivery_actions(True, "docs_done")) == {"create_draft", "record_draft", "record_draft_failed"}
     assert _enabled(delivery_actions(True, "gmail_failed")) == {"prepare"}
     assert _enabled(delivery_actions(False, "docs_pending")) == set()
 

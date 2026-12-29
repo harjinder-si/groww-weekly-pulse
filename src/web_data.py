@@ -39,6 +39,7 @@ from src.deliver import (
     iso_week_key,
     load_run_record,
 )
+from src.delivery_job import job_is_active, load_job, scores_fit
 from src.ingest import PROCESSED_FILENAME as WINDOWED_FILENAME
 from src.privacy import REDACTED_FILENAME
 from src.actions import OWNER_BY_THEME
@@ -736,13 +737,23 @@ def workflow_payload(root: Path, run_state: Optional[Mapping[str, Any]] = None) 
         if last_step == STEP_DOCS_PENDING:
             action = docs.get("action") or ("update" if rec.get("doc_id") else "create")
             verb = "Update the existing Google Doc" if action == "update" else "Create the Google Doc"
-            step = _next(
-                verb,
-                "In an agent session, ask the agent to follow delivery.json for this week. "
-                "Then paste the Doc id and link under Delivery → Record Doc.",
-                "delivery",
-                label="Go to Delivery",
-            )
+            job = load_job(root)
+            if job_is_active(job, week) and job and job.get("action") == "create_doc":
+                step = _next(
+                    verb,
+                    "The delivery worker is creating the Doc. Keep this page open. "
+                    "When the Doc link appears, open it and check it matches the note.",
+                    "delivery",
+                    label="Go to Delivery",
+                )
+            else:
+                step = _next(
+                    verb,
+                    "Click Create Doc on the Delivery tab. After the Doc link appears, "
+                    "open it and check it matches the note.",
+                    "delivery",
+                    label="Go to Delivery",
+                )
         elif last_step == STEP_DOCS_FAILED:
             failed_here = True
             step = _next(
@@ -768,13 +779,23 @@ def workflow_payload(root: Path, run_state: Optional[Mapping[str, Any]] = None) 
                 label="Go to Delivery",
             )
         else:
-            step = _next(
-                "Create the unsent Gmail draft",
-                "In an agent session, ask the agent to create the draft from delivery.json. Mail is never sent. "
-                "Then paste the draft id under Delivery → Record draft.",
-                "delivery",
-                label="Go to Delivery",
-            )
+            job = load_job(root)
+            if job_is_active(job, week) and job and job.get("action") == "create_draft":
+                step = _next(
+                    "Create the unsent Gmail draft",
+                    "The delivery worker is creating the draft. Mail is never sent. "
+                    "When the draft id appears, open Gmail and confirm it is still in Drafts.",
+                    "delivery",
+                    label="Go to Delivery",
+                )
+            else:
+                step = _next(
+                    "Create the unsent Gmail draft",
+                    "Open the Doc and check it. Then click Create draft on the Delivery tab. "
+                    "Mail is never sent. After the draft id appears, confirm it is still in Drafts.",
+                    "delivery",
+                    label="Go to Delivery",
+                )
     elif current == "final":
         if final_failed:
             failed_here = True
@@ -970,14 +991,22 @@ def delivery_actions(
     *,
     redo_delivery: bool = False,
     accepted: bool = False,
+    scores_fit: bool = True,
+    job_active: bool = False,
 ) -> dict[str, dict[str, Any]]:
     """Delivery buttons the weekly flow needs now; the rest are disabled with a plain reason."""
+    names = (
+        "prepare",
+        "create_doc",
+        "create_draft",
+        "record_doc",
+        "record_doc_failed",
+        "record_draft",
+        "record_draft_failed",
+    )
     if not gate_ready:
         blocked = "The note has not passed the gate yet. Start a run on This week first."
-        return {
-            name: {"enabled": False, "reason": blocked, "primary": False}
-            for name in ("prepare", "record_doc", "record_doc_failed", "record_draft", "record_draft_failed")
-        }
+        return {name: {"enabled": False, "reason": blocked, "primary": False} for name in names}
     if last_step == STEP_COMPLETE:
         if redo_delivery:
             complete = "Final check found a problem. Click Prepare delivery to update the Doc and create a new draft."
@@ -991,9 +1020,9 @@ def delivery_actions(
         last_step == STEP_COMPLETE and redo_delivery
     )
     if last_step == STEP_DOCS_PENDING:
-        prepare_reason = "Delivery is already prepared. Next, update the Doc in an agent session and record it."
+        prepare_reason = "Delivery is already prepared. Next, click Create Doc."
     elif last_step == STEP_DOCS_DONE:
-        prepare_reason = "Delivery is already prepared and the Doc is recorded. Next, create the draft and record it."
+        prepare_reason = "Delivery is already prepared and the Doc is recorded. Next, click Create draft."
     else:
         prepare_reason = complete
     if last_step == STEP_DOCS_FAILED:
@@ -1014,11 +1043,45 @@ def delivery_actions(
         no_doc = not_pending
     docs_ok = last_step == STEP_DOCS_PENDING
     draft_ok = last_step == STEP_DOCS_DONE
+    create_doc_ok = docs_ok and scores_fit and not job_active
+    create_draft_ok = draft_ok and not job_active
+    if job_active:
+        busy = "The delivery worker is working on this step. Wait for it to finish."
+        docs_ok = False
+        draft_ok = False
+        not_pending = busy
+        no_doc = busy
+        prepare_ok = False
+        prepare_reason = busy
+    if not scores_fit and last_step == STEP_DOCS_PENDING:
+        create_doc_reason = "Score the note on the Gate tab first."
+    elif job_active:
+        create_doc_reason = "The delivery worker is working on this step. Wait for it to finish."
+    elif last_step == STEP_DOCS_PENDING:
+        create_doc_reason = None
+    else:
+        create_doc_reason = not_pending if last_step != STEP_DOCS_PENDING else "Click Prepare delivery first."
+    if job_active:
+        create_draft_reason = "The delivery worker is working on this step. Wait for it to finish."
+    elif last_step == STEP_DOCS_DONE:
+        create_draft_reason = None
+    else:
+        create_draft_reason = no_doc
     return {
         "prepare": {"enabled": prepare_ok, "reason": None if prepare_ok else prepare_reason, "primary": prepare_ok},
-        "record_doc": {"enabled": docs_ok, "reason": None if docs_ok else not_pending, "primary": docs_ok},
+        "create_doc": {
+            "enabled": create_doc_ok,
+            "reason": None if create_doc_ok else create_doc_reason,
+            "primary": create_doc_ok,
+        },
+        "create_draft": {
+            "enabled": create_draft_ok,
+            "reason": None if create_draft_ok else create_draft_reason,
+            "primary": create_draft_ok,
+        },
+        "record_doc": {"enabled": docs_ok, "reason": None if docs_ok else not_pending, "primary": False},
         "record_doc_failed": {"enabled": docs_ok, "reason": None if docs_ok else not_pending, "primary": False},
-        "record_draft": {"enabled": draft_ok, "reason": None if draft_ok else no_doc, "primary": draft_ok},
+        "record_draft": {"enabled": draft_ok, "reason": None if draft_ok else no_doc, "primary": False},
         "record_draft_failed": {"enabled": draft_ok, "reason": None if draft_ok else no_doc, "primary": False},
     }
 
@@ -1043,15 +1106,22 @@ def delivery_payload(root: Path) -> dict[str, Any]:
     inbox = root / "data" / "inbox" / "groww_reviews.csv"
     last_step = record.last_step if record else None
     flow = workflow_payload(root)
+    job = load_job(root)
+    if job and week and job.get("week") and job.get("week") != week:
+        job = None
+    note_scored = bool(week and scores_fit(root, week))
     return {
         "week": week,
         "gate_ready": ready,
         "refuse_reason": refuse_reason,
+        "job": job,
         "actions": delivery_actions(
             ready,
             last_step,
             redo_delivery=flow["redo_delivery"],
             accepted=flow["current"] == "accepted",
+            scores_fit=note_scored,
+            job_active=job_is_active(job, week),
         ),
         "doc_is_current": last_step in {STEP_DOCS_DONE, STEP_GMAIL_FAILED, STEP_COMPLETE},
         "run_record": record.to_dict() if record else None,

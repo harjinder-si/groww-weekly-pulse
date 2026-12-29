@@ -124,6 +124,11 @@ function friendlyError(code) {
   }
   if (text === "gmail:empty_draft_id") return "Enter the draft id before clicking Record draft.";
   if (text === "run_already_in_progress") return "A run is already in progress. Wait for it to finish.";
+  if (text === "job:already_in_progress") return "The delivery worker is already working on this step. Wait for it to finish.";
+  if (text === "job:score_the_note_first") return "Score the note on the Gate tab first.";
+  if (text === "job:delivery_payload_missing") return "Prepare delivery first so the worker has this week's instructions.";
+  if (text.startsWith("job:docs_not_pending")) return "Create Doc is only available after delivery is prepared and before the Doc is recorded.";
+  if (text.startsWith("job:docs_not_done")) return "Create draft is only available after the Doc is recorded.";
   if (area === "gate_not_passed") {
     return `The note has not passed the gate (${(reason || "").replaceAll("_", " ")}). Start a run on This week first.`;
   }
@@ -616,16 +621,34 @@ function docLink(record, current) {
     : `${link}<br><span class="chip fail stale-doc">From an earlier run. Not updated with this week's note yet.</span>`;
 }
 
+function jobNotice(job) {
+  if (!job) return "";
+  const action = job.action === "create_draft" ? "draft" : "Doc";
+  if (job.status === "pending" || job.status === "running") {
+    return `<div class="notice running">The delivery worker is creating the ${escapeHtml(action)}. Keep this page open. Mail is never sent.</div>`;
+  }
+  if (job.status === "failed") {
+    return `<div class="notice bad">The last ${escapeHtml(action)} attempt failed${job.error ? `: ${escapeHtml(job.error)}` : ""}. Click Prepare delivery, then try again.</div>`;
+  }
+  if (job.warning) {
+    return `<div class="notice bad">${escapeHtml(job.warning)}</div>`;
+  }
+  return "";
+}
+
 function renderDelivery(delivery) {
   const record = delivery.run_record || {};
   const pack = delivery.packaging || {};
   const draft = delivery.draft || {};
   const actions = delivery.actions || {};
+  const job = delivery.job || null;
   state.deliveryStep = record.last_step || null;
+  state.deliveryJobStatus = job && job.status ? job.status : null;
   return `
     <section class="card">
       <h2>Delivery</h2>
-      <div class="notice">Python never calls Google. Prepare writes delivery.json on the volume. Give the agent pulse.md and delivery.json. The agent calls Railway MCP to publish the Doc and create an unsent Gmail draft, then records the ids here. Mail is never sent.</div>
+      <div class="notice">Python never calls Google. After you score the note, click Create Doc, check the Doc, then click Create draft. A separate worker publishes the Doc and creates an unsent Gmail draft, then records the ids here. Mail is never sent.</div>
+      ${jobNotice(job)}
       <p>Gate ready: <strong>${delivery.gate_ready ? "yes" : "no"}</strong>${delivery.refuse_reason ? ` · ${escapeHtml(delivery.refuse_reason)}` : ""}</p>
       <p>Last step: <strong>${escapeHtml(record.last_step || "—")}</strong></p>
       <p>Doc title: ${escapeHtml(pack.doc_title || "")}<br>Subject: ${escapeHtml(pack.email_subject || "")}<br>Recipient: ${escapeHtml(pack.recipient || "")}</p>
@@ -637,12 +660,23 @@ function renderDelivery(delivery) {
             ? `${escapeHtml(draft.draft_id)}<br><span class="chip fail stale-doc">From an earlier run. A new draft is needed for this week's note.</span>`
             : "not recorded"
       }</p>
-      <div class="row">${actionButton(actions.prepare, "prepare-btn", "Prepare delivery")}</div>
-      ${actionReason(actions.prepare)}
+      <div class="row">
+        ${actionButton(actions.create_doc, "create-doc-btn", "Create Doc")}
+        ${actionButton(actions.create_draft, "create-draft-btn", "Create draft")}
+        ${actionButton(actions.prepare, "prepare-btn", "Prepare delivery")}
+      </div>
+      ${actionReason(
+        actions.create_doc && !actions.create_doc.enabled ? actions.create_doc : null,
+        actions.create_draft && !actions.create_draft.enabled && (record.last_step === "docs_done" || (job && job.action === "create_draft"))
+          ? actions.create_draft
+          : null,
+        actions.prepare
+      )}
     </section>
     <section class="grid two" style="margin-top:14px">
       <article class="card">
         <h2>Record Doc result</h2>
+        <p class="muted">Use these only if the worker could not record the Doc.</p>
         <label class="field">Doc id<input id="doc-id" value="${escapeHtml(record.doc_id || "")}"></label>
         <label class="field">Doc URL<input id="doc-url" value="${escapeHtml(record.doc_url || "")}"></label>
         <div class="row" style="margin-top:10px">
@@ -653,6 +687,7 @@ function renderDelivery(delivery) {
       </article>
       <article class="card">
         <h2>Record draft result</h2>
+        <p class="muted">Use these only if the worker could not record the draft.</p>
         <label class="field">Draft id<input id="draft-id" value="${escapeHtml(record.draft_id || "")}"></label>
         <div class="row" style="margin-top:10px">
           ${actionButton(actions.record_draft, "record-draft", "Record draft")}
@@ -746,6 +781,10 @@ function renderConfig(config) {
 }
 
 async function loadView() {
+  if (state.jobPollTimer) {
+    clearTimeout(state.jobPollTimer);
+    state.jobPollTimer = null;
+  }
   setNav();
   const name = currentView();
   try {
@@ -769,7 +808,10 @@ async function loadView() {
       if (state.reviews.rating) params.set("rating", state.reviews.rating);
       if (state.reviews.q) params.set("q", state.reviews.q);
       view.innerHTML = renderReviews(await api(`/api/reviews?${params}`));
-    } else if (name === "delivery") view.innerHTML = renderDelivery(await api("/api/delivery"));
+    } else if (name === "delivery") {
+      view.innerHTML = renderDelivery(await api("/api/delivery"));
+      if (state.deliveryJobStatus === "pending" || state.deliveryJobStatus === "running") pollDeliveryJob();
+    }
     else if (name === "final") view.innerHTML = renderFinal(await api("/api/gate"), overview.workflow);
     else if (name === "history") view.innerHTML = renderHistory(await api("/api/history"));
     else if (name === "config") view.innerHTML = renderConfig(await api("/api/config"));
@@ -806,6 +848,8 @@ function bindView(name) {
   document.getElementById("rerun-classification")?.addEventListener("click", rerunClassification);
   document.getElementById("save-config")?.addEventListener("click", saveConfig);
   document.getElementById("prepare-btn")?.addEventListener("click", prepareDelivery);
+  document.getElementById("create-doc-btn")?.addEventListener("click", () => startDeliveryJob("create-doc"));
+  document.getElementById("create-draft-btn")?.addEventListener("click", () => startDeliveryJob("create-draft"));
   document.getElementById("record-doc")?.addEventListener("click", () => recordDelivery("record-doc"));
   document.getElementById("record-doc-failed")?.addEventListener("click", () => recordDelivery("record-doc-failed"));
   document.getElementById("record-draft")?.addEventListener("click", () => recordDelivery("record-draft"));
@@ -914,6 +958,37 @@ async function saveConfig() {
   };
   try {
     await api("/api/config", { method: "POST", body: JSON.stringify(body) });
+    await loadView();
+  } catch (error) {
+    showError(error);
+  }
+}
+
+async function startDeliveryJob(kind) {
+  try {
+    await api(`/api/delivery/${kind}`, { method: "POST", body: "{}" });
+    await loadView();
+  } catch (error) {
+    showError(error);
+  }
+}
+
+async function pollDeliveryJob() {
+  if (currentView() !== "delivery") return;
+  try {
+    const delivery = await api("/api/delivery");
+    if (currentView() !== "delivery") return;
+    const status = delivery.job && delivery.job.status;
+    if (status === "pending" || status === "running") {
+      view.innerHTML = renderDelivery(delivery);
+      bindView("delivery");
+      const overview = await api("/api/overview");
+      if (currentView() !== "delivery") return;
+      state.overview = overview;
+      renderFlow(overview.workflow);
+      state.jobPollTimer = setTimeout(pollDeliveryJob, 1500);
+      return;
+    }
     await loadView();
   } catch (error) {
     showError(error);

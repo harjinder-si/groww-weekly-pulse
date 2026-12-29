@@ -8,8 +8,9 @@ Local runs bind to 127.0.0.1. Hosted runs (PULSE_HOSTED=1, RAILWAY_ENVIRONMENT,
 or RENDER) bind to 0.0.0.0 and read PORT from the environment. Weekly files
 write to project data/, which on Railway is /app/data when the volume is
 mounted there. Python never calls Google. Delivery prepare writes the same MCP
-payload as `python src/deliver.py prepare`; the agent still publishes. Mail is
-never sent.
+payload as `python src/deliver.py prepare`. Create Doc and Create draft queue a
+job for the separate delivery worker. The pulse process still never calls Google.
+Mail is never sent.
 """
 
 from __future__ import annotations
@@ -36,6 +37,19 @@ if str(_ROOT) not in sys.path:
 from src.deliver import DeliverError
 from src.deliver import prepare as prepare_delivery
 from src.deliver import record_doc, record_doc_failed, record_draft, record_draft_failed
+from src.delivery_job import (
+    ACTION_CREATE_DOC,
+    ACTION_CREATE_DRAFT,
+    DeliveryJobError,
+    claim_job,
+    clear_job,
+    complete_active_job,
+    fail_active_job,
+    job_snapshot,
+    request_create_doc,
+    request_create_draft,
+    save_job_progress,
+)
 from src.run import RunError, run_pipeline
 from src.web_data import (
     WebDataError,
@@ -272,6 +286,9 @@ class PulseHandler(BaseHTTPRequestHandler):
             if path == "/api/delivery":
                 self._json(200, delivery_payload(self.root))
                 return
+            if path == "/api/delivery/job":
+                self._json(200, job_snapshot(self.root))
+                return
             if path == "/api/history":
                 self._json(200, history_payload(self.root))
                 return
@@ -337,6 +354,7 @@ class PulseHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/delivery/prepare":
                 payload, out = prepare_delivery(root=self.root, config=load_cfg(self.root))
+                clear_job(self.root)
                 self._json(
                     200,
                     {
@@ -347,6 +365,29 @@ class PulseHandler(BaseHTTPRequestHandler):
                     },
                 )
                 return
+            if path == "/api/delivery/create-doc":
+                job = request_create_doc(self.root)
+                self._json(200, {"ok": True, "job": job, "delivery": delivery_payload(self.root)})
+                return
+            if path == "/api/delivery/create-draft":
+                job = request_create_draft(self.root)
+                self._json(200, {"ok": True, "job": job, "delivery": delivery_payload(self.root)})
+                return
+            if path == "/api/delivery/job/claim":
+                self._json(200, claim_job(self.root))
+                return
+            if path == "/api/delivery/job/progress":
+                job = save_job_progress(
+                    self.root,
+                    {
+                        "doc_id": body.get("doc_id"),
+                        "doc_url": body.get("doc_url"),
+                        "draft_id": body.get("draft_id"),
+                    },
+                    warning=str(body.get("warning") or "") or None,
+                )
+                self._json(200, {"ok": True, "job": job})
+                return
             if path == "/api/delivery/record-doc":
                 payload, _ = record_doc(
                     doc_id=str(body.get("doc_id") or ""),
@@ -354,25 +395,35 @@ class PulseHandler(BaseHTTPRequestHandler):
                     root=self.root,
                     config=load_cfg(self.root),
                 )
+                complete_active_job(
+                    self.root,
+                    ACTION_CREATE_DOC,
+                    {"doc_id": body.get("doc_id"), "doc_url": body.get("doc_url")},
+                )
                 self._json(200, {"ok": True, "step": payload.step, "delivery": delivery_payload(self.root)})
                 return
             if path == "/api/delivery/record-doc-failed":
-                record = record_doc_failed(reason=str(body.get("reason") or "docs_failed"), root=self.root)
+                reason = str(body.get("reason") or "docs_failed")
+                record = record_doc_failed(reason=reason, root=self.root)
+                fail_active_job(self.root, ACTION_CREATE_DOC, reason)
                 self._json(200, {"ok": True, "run_record": record.to_dict(), "delivery": delivery_payload(self.root)})
                 return
             if path == "/api/delivery/record-draft":
                 record = record_draft(draft_id=str(body.get("draft_id") or ""), root=self.root)
+                complete_active_job(self.root, ACTION_CREATE_DRAFT, {"draft_id": body.get("draft_id")})
                 self._json(200, {"ok": True, "run_record": record.to_dict(), "delivery": delivery_payload(self.root)})
                 return
             if path == "/api/delivery/record-draft-failed":
-                record = record_draft_failed(
-                    reason=str(body.get("reason") or "gmail_failed"), root=self.root
-                )
+                reason = str(body.get("reason") or "gmail_failed")
+                record = record_draft_failed(reason=reason, root=self.root)
+                fail_active_job(self.root, ACTION_CREATE_DRAFT, reason)
                 self._json(200, {"ok": True, "run_record": record.to_dict(), "delivery": delivery_payload(self.root)})
                 return
             self._json(404, {"error": "not_found"})
         except WebDataError as exc:
             self._json(400, {"error": exc.reason})
+        except DeliveryJobError as exc:
+            self._json(409, {"error": exc.reason})
         except DeliverError as exc:
             self._json(409, {"error": exc.reason})
         except Exception as exc:  # pragma: no cover

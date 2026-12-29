@@ -1,6 +1,6 @@
 # Groww Weekly Review Pulse
 
-Local weekly pipeline: fetch public Groww Play reviews, redact, theme, compose a one-page note, and gate it. After the gate, an agent publishes a Google Doc and creates an unsent Gmail draft. Mail is never sent. Python never calls Google.
+Local weekly pipeline: fetch public Groww Play reviews, redact, theme, compose a one-page note, and gate it. After the gate, the operator clicks Create Doc and Create draft on the desk. A separate delivery worker publishes the Google Doc and creates an unsent Gmail draft. Mail is never sent. Python never calls Google.
 
 ## Four checks
 
