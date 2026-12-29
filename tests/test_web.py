@@ -384,15 +384,23 @@ def test_delivery_after_a_failed_doc_only_allows_prepare() -> None:
 
 def test_delivery_buttons_follow_the_step() -> None:
     assert _enabled(delivery_actions(True, "validate")) == {"prepare"}
-    assert _enabled(delivery_actions(True, "docs_pending")) == {"prepare", "record_doc", "record_doc_failed"}
-    assert delivery_actions(True, "docs_pending")["prepare"]["primary"] is False
-    assert _enabled(delivery_actions(True, "docs_done")) == {"prepare", "record_draft", "record_draft_failed"}
+    assert _enabled(delivery_actions(True, "docs_pending")) == {"record_doc", "record_doc_failed"}
+    assert "already prepared" in delivery_actions(True, "docs_pending")["prepare"]["reason"]
+    assert _enabled(delivery_actions(True, "docs_done")) == {"record_draft", "record_draft_failed"}
     assert _enabled(delivery_actions(True, "gmail_failed")) == {"prepare"}
-    complete = delivery_actions(True, "complete")
-    assert _enabled(complete) == {"prepare"}
-    assert complete["prepare"]["primary"] is False
-    assert "Final check" in complete["record_draft"]["reason"]
     assert _enabled(delivery_actions(False, "docs_pending")) == set()
+
+
+def test_complete_delivery_reopens_prepare_only_when_final_check_fails() -> None:
+    complete = delivery_actions(True, "complete")
+    assert _enabled(complete) == set()
+    assert "Final check" in complete["prepare"]["reason"]
+    accepted = delivery_actions(True, "complete", accepted=True)
+    assert _enabled(accepted) == set()
+    assert "accepted" in accepted["prepare"]["reason"]
+    redo = delivery_actions(True, "complete", redo_delivery=True)
+    assert _enabled(redo) == {"prepare"}
+    assert redo["prepare"]["primary"] is True
 
 
 def test_delivery_marks_an_earlier_doc_as_not_current(tmp_path: Path) -> None:
@@ -405,6 +413,23 @@ def test_delivery_marks_an_earlier_doc_as_not_current(tmp_path: Path) -> None:
     assert _enabled(payload["actions"]) == {"prepare"}
     _update_record(tmp_path, last_step="docs_done", **old_doc)
     assert delivery_payload(tmp_path)["doc_is_current"] is True
+
+
+def test_delivery_payload_reopens_prepare_after_a_failed_final_check(tmp_path: Path) -> None:
+    _seed_project(tmp_path)
+    _seed_gated_artifacts(tmp_path)
+    _update_record(
+        tmp_path,
+        last_step="complete",
+        doc_id="doc-1",
+        doc_url="https://docs.google.com/document/d/doc-1/edit",
+        draft_id="draft-9",
+        finished_at="2026-12-28T15:00:00+00:00",
+    )
+    _write_quality(tmp_path, {**QUAL_FIT, "EV-DEL-03": "fit", "EV-DEL-04": "fit"}, "2026-12-28T16:00:00+00:00")
+    assert _enabled(delivery_payload(tmp_path)["actions"]) == set()
+    _write_quality(tmp_path, {**QUAL_FIT, "EV-DEL-03": "fit", "EV-DEL-04": "fail"}, "2026-12-28T16:30:00+00:00")
+    assert _enabled(delivery_payload(tmp_path)["actions"]) == {"prepare"}
 
 
 class _Server:

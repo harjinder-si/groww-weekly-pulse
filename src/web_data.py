@@ -813,6 +813,7 @@ def workflow_payload(root: Path, run_state: Optional[Mapping[str, Any]] = None) 
         "next": step,
         "final_unlocked": draft_done,
         "final_scores_current": final_scores_current,
+        "redo_delivery": current == "final" and failed_here,
     }
 
 
@@ -963,19 +964,38 @@ def save_editable_config(root: Path, updates: Mapping[str, Any]) -> dict[str, An
     return config_payload(root)
 
 
-def delivery_actions(gate_ready: bool, last_step: Optional[str]) -> dict[str, dict[str, Any]]:
-    """Which Delivery buttons src/deliver.py would accept now, with a plain reason when not."""
+def delivery_actions(
+    gate_ready: bool,
+    last_step: Optional[str],
+    *,
+    redo_delivery: bool = False,
+    accepted: bool = False,
+) -> dict[str, dict[str, Any]]:
+    """Delivery buttons the weekly flow needs now; the rest are disabled with a plain reason."""
     if not gate_ready:
         blocked = "The note has not passed the gate yet. Start a run on This week first."
         return {
             name: {"enabled": False, "reason": blocked, "primary": False}
             for name in ("prepare", "record_doc", "record_doc_failed", "record_draft", "record_draft_failed")
         }
-    needs_prepare = last_step not in {STEP_DOCS_PENDING, STEP_DOCS_DONE, STEP_COMPLETE}
-    complete = (
-        "Delivery is complete: the Doc and the draft are recorded. Next, score them on the Final check tab. "
-        "Click Prepare delivery only if Final check says the Doc or the draft needs redoing."
+    if last_step == STEP_COMPLETE:
+        if redo_delivery:
+            complete = "Final check found a problem. Click Prepare delivery to update the Doc and create a new draft."
+        elif accepted:
+            complete = "This week is accepted. Prepare delivery opens again after a new run."
+        else:
+            complete = "Delivery is complete: the Doc and the draft are recorded. Next, score them on the Final check tab."
+    else:
+        complete = ""
+    prepare_ok = last_step not in {STEP_DOCS_PENDING, STEP_DOCS_DONE, STEP_COMPLETE} or (
+        last_step == STEP_COMPLETE and redo_delivery
     )
+    if last_step == STEP_DOCS_PENDING:
+        prepare_reason = "Delivery is already prepared. Next, update the Doc in an agent session and record it."
+    elif last_step == STEP_DOCS_DONE:
+        prepare_reason = "Delivery is already prepared and the Doc is recorded. Next, create the draft and record it."
+    else:
+        prepare_reason = complete
     if last_step == STEP_DOCS_FAILED:
         not_pending = "The last Doc attempt was marked failed. Click Prepare delivery first."
     elif last_step == STEP_GMAIL_FAILED:
@@ -995,7 +1015,7 @@ def delivery_actions(gate_ready: bool, last_step: Optional[str]) -> dict[str, di
     docs_ok = last_step == STEP_DOCS_PENDING
     draft_ok = last_step == STEP_DOCS_DONE
     return {
-        "prepare": {"enabled": True, "reason": None, "primary": needs_prepare},
+        "prepare": {"enabled": prepare_ok, "reason": None if prepare_ok else prepare_reason, "primary": prepare_ok},
         "record_doc": {"enabled": docs_ok, "reason": None if docs_ok else not_pending, "primary": docs_ok},
         "record_doc_failed": {"enabled": docs_ok, "reason": None if docs_ok else not_pending, "primary": False},
         "record_draft": {"enabled": draft_ok, "reason": None if draft_ok else no_doc, "primary": draft_ok},
@@ -1022,11 +1042,17 @@ def delivery_payload(root: Path) -> dict[str, Any]:
             refuse_reason = exc.reason
     inbox = root / "data" / "inbox" / "groww_reviews.csv"
     last_step = record.last_step if record else None
+    flow = workflow_payload(root)
     return {
         "week": week,
         "gate_ready": ready,
         "refuse_reason": refuse_reason,
-        "actions": delivery_actions(ready, last_step),
+        "actions": delivery_actions(
+            ready,
+            last_step,
+            redo_delivery=flow["redo_delivery"],
+            accepted=flow["current"] == "accepted",
+        ),
         "doc_is_current": last_step in {STEP_DOCS_DONE, STEP_GMAIL_FAILED, STEP_COMPLETE},
         "run_record": record.to_dict() if record else None,
         "payload": payload_file,
