@@ -110,6 +110,7 @@ h3 { font-size: 18px; }
 }
 .pill.fail, .chip.fail { background: #f6e4e0; color: var(--bad); }
 .pill.idle { background: #eee7da; color: var(--muted); }
+.stale-doc { display: inline-block; margin-top: 6px; }
 .pill.running { background: #efe6d4; color: #7a5414; }
 
 .grid { display: grid; gap: 14px; }

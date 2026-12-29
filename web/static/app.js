@@ -96,6 +96,49 @@ async function api(path, options) {
   return payload;
 }
 
+const STEP_WORDS = {
+  docs_failed: "the last Doc attempt was marked failed",
+  gmail_failed: "the last draft attempt was marked failed",
+  docs_pending: "the Doc has not been recorded yet",
+  docs_done: "the Doc is already recorded",
+  complete: "the Doc and draft are already recorded",
+  validate: "delivery has not been prepared yet",
+};
+
+function friendlyError(code) {
+  const text = String(code || "");
+  const [area, reason, detail] = text.split(":");
+  const why = STEP_WORDS[detail] || (detail ? detail.replaceAll("_", " ") : "");
+  if (area === "docs" && reason === "not_pending") {
+    return `Can't record the Doc right now because ${why}. Click Prepare delivery first.`;
+  }
+  if (area === "gmail" && reason === "docs_not_done") {
+    return `Can't record the draft right now because ${why}. The Doc has to be recorded first.`;
+  }
+  if (text === "docs:empty_doc_id") return "Enter the Doc id before clicking Record Doc.";
+  if (text === "docs:doc_id_changed_on_update") {
+    return "This week already has a Doc. Record that same Doc id; update the existing Doc instead of creating a new one.";
+  }
+  if (text === "docs:url_does_not_match_doc_id") {
+    return "The Doc link doesn't match the Doc id. Paste the link that contains that id (https://docs.google.com/document/d/<id>/edit).";
+  }
+  if (text === "gmail:empty_draft_id") return "Enter the draft id before clicking Record draft.";
+  if (text === "run_already_in_progress") return "A run is already in progress. Wait for it to finish.";
+  if (area === "gate_not_passed") {
+    return `The note has not passed the gate (${(reason || "").replaceAll("_", " ")}). Start a run on This week first.`;
+  }
+  return text;
+}
+
+function showError(error) {
+  document.getElementById("action-error")?.remove();
+  view.insertAdjacentHTML(
+    "afterbegin",
+    `<div class="notice bad" id="action-error">${escapeHtml(friendlyError(error.message))}</div>`
+  );
+  view.scrollIntoView({ block: "start" });
+}
+
 function currentView() {
   return (location.hash || "#week").replace("#", "") || "week";
 }
@@ -555,10 +598,29 @@ function renderReviews(payload) {
   `;
 }
 
+function actionButton(action, id, label) {
+  const spec = action || { enabled: false };
+  return `<button class="${spec.primary ? "btn" : "btn ghost"}" id="${id}" type="button" ${spec.enabled ? "" : "disabled"}>${escapeHtml(label)}</button>`;
+}
+
+function actionReason(...actions) {
+  const reason = actions.map((action) => action && !action.enabled && action.reason).find(Boolean);
+  return reason ? `<p class="muted">${escapeHtml(reason)}</p>` : "";
+}
+
+function docLink(record, current) {
+  if (!record.doc_url) return "not recorded";
+  const link = `<a href="${escapeHtml(record.doc_url)}" target="_blank" rel="noreferrer">${escapeHtml(record.doc_url)}</a>`;
+  return current
+    ? link
+    : `${link}<br><span class="chip fail stale-doc">From an earlier run. Not updated with this week's note yet.</span>`;
+}
+
 function renderDelivery(delivery) {
   const record = delivery.run_record || {};
   const pack = delivery.packaging || {};
   const draft = delivery.draft || {};
+  const actions = delivery.actions || {};
   return `
     <section class="card">
       <h2>Delivery</h2>
@@ -566,9 +628,16 @@ function renderDelivery(delivery) {
       <p>Gate ready: <strong>${delivery.gate_ready ? "yes" : "no"}</strong>${delivery.refuse_reason ? ` · ${escapeHtml(delivery.refuse_reason)}` : ""}</p>
       <p>Last step: <strong>${escapeHtml(record.last_step || "—")}</strong></p>
       <p>Doc title: ${escapeHtml(pack.doc_title || "")}<br>Subject: ${escapeHtml(pack.email_subject || "")}<br>Recipient: ${escapeHtml(pack.recipient || "")}</p>
-      <p>Doc: ${record.doc_url ? `<a href="${escapeHtml(record.doc_url)}" target="_blank" rel="noreferrer">${escapeHtml(record.doc_url)}</a>` : "not recorded"}</p>
-      <p>Draft id: ${escapeHtml(record.draft_id || draft.draft_id || "not recorded")}</p>
-      <div class="row"><button class="btn" id="prepare-btn" type="button" ${delivery.gate_ready ? "" : "disabled"}>Prepare delivery</button></div>
+      <p>Doc: ${docLink(record, delivery.doc_is_current)}</p>
+      <p>Draft id: ${
+        record.draft_id
+          ? escapeHtml(record.draft_id)
+          : draft.draft_id
+            ? `${escapeHtml(draft.draft_id)}<br><span class="chip fail stale-doc">From an earlier run. A new draft is needed for this week's note.</span>`
+            : "not recorded"
+      }</p>
+      <div class="row">${actionButton(actions.prepare, "prepare-btn", "Prepare delivery")}</div>
+      ${actionReason(actions.prepare)}
     </section>
     <section class="grid two" style="margin-top:14px">
       <article class="card">
@@ -576,17 +645,19 @@ function renderDelivery(delivery) {
         <label class="field">Doc id<input id="doc-id" value="${escapeHtml(record.doc_id || "")}"></label>
         <label class="field">Doc URL<input id="doc-url" value="${escapeHtml(record.doc_url || "")}"></label>
         <div class="row" style="margin-top:10px">
-          <button class="btn" id="record-doc" type="button">Record Doc</button>
-          <button class="btn ghost" id="record-doc-failed" type="button">Record Doc failed</button>
+          ${actionButton(actions.record_doc, "record-doc", "Record Doc")}
+          ${actionButton(actions.record_doc_failed, "record-doc-failed", "Record Doc failed", true)}
         </div>
+        ${actionReason(actions.record_doc)}
       </article>
       <article class="card">
         <h2>Record draft result</h2>
         <label class="field">Draft id<input id="draft-id" value="${escapeHtml(record.draft_id || "")}"></label>
         <div class="row" style="margin-top:10px">
-          <button class="btn" id="record-draft" type="button">Record draft</button>
-          <button class="btn ghost" id="record-draft-failed" type="button">Record draft failed</button>
+          ${actionButton(actions.record_draft, "record-draft", "Record draft")}
+          ${actionButton(actions.record_draft_failed, "record-draft-failed", "Record draft failed", true)}
         </div>
+        ${actionReason(actions.record_draft)}
       </article>
     </section>
   `;
@@ -757,7 +828,7 @@ async function startRun() {
     if (runBtn) runBtn.disabled = true;
     pollRun();
   } catch (error) {
-    view.insertAdjacentHTML("afterbegin", `<div class="notice bad">${escapeHtml(error.message)}</div>`);
+    showError(error);
   }
 }
 
@@ -788,7 +859,7 @@ async function saveQuality() {
     state.qualitySavedAt = saved.updated_at || new Date().toISOString();
     await loadView();
   } catch (error) {
-    view.insertAdjacentHTML("afterbegin", `<div class="notice bad">${escapeHtml(error.message)}</div>`);
+    showError(error);
     if (button) {
       button.disabled = false;
       button.textContent = "Save quality scores";
@@ -813,7 +884,7 @@ async function rerunClassification() {
     view.insertAdjacentHTML("afterbegin", runBanner(run));
     pollRun();
   } catch (error) {
-    view.insertAdjacentHTML("afterbegin", `<div class="notice bad">${escapeHtml(error.message)}</div>`);
+    showError(error);
     if (button) button.disabled = false;
   }
 }
@@ -844,7 +915,7 @@ async function saveConfig() {
     await api("/api/config", { method: "POST", body: JSON.stringify(body) });
     await loadView();
   } catch (error) {
-    view.insertAdjacentHTML("afterbegin", `<div class="notice bad">${escapeHtml(error.message)}</div>`);
+    showError(error);
   }
 }
 
@@ -853,11 +924,19 @@ async function prepareDelivery() {
     await api("/api/delivery/prepare", { method: "POST", body: "{}" });
     await loadView();
   } catch (error) {
-    view.insertAdjacentHTML("afterbegin", `<div class="notice bad">${escapeHtml(error.message)}</div>`);
+    showError(error);
   }
 }
 
+const FAILED_CONFIRM = {
+  "record-doc-failed":
+    "Mark the Doc step as failed?\n\nUse this only if the Google Docs call really failed. No draft will be created, and you will need to click Prepare delivery before trying again.",
+  "record-draft-failed":
+    "Mark the draft step as failed?\n\nUse this only if the Gmail draft call really failed. The Doc stays recorded; click Prepare delivery to retry only the draft.",
+};
+
 async function recordDelivery(kind) {
+  if (FAILED_CONFIRM[kind] && !window.confirm(FAILED_CONFIRM[kind])) return;
   const body = {};
   if (kind === "record-doc") {
     body.doc_id = document.getElementById("doc-id").value;
@@ -871,7 +950,7 @@ async function recordDelivery(kind) {
     await api(`/api/delivery/${kind}`, { method: "POST", body: JSON.stringify(body) });
     await loadView();
   } catch (error) {
-    view.insertAdjacentHTML("afterbegin", `<div class="notice bad">${escapeHtml(error.message)}</div>`);
+    showError(error);
   }
 }
 

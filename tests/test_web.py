@@ -31,6 +31,8 @@ from src.web_data import (
     list_reviews,
     public_page_payload,
     save_editable_config,
+    delivery_actions,
+    delivery_payload,
     save_quality,
     workflow_payload,
 )
@@ -366,6 +368,40 @@ def test_workflow_final_check_counts_only_scores_after_the_draft(tmp_path: Path)
     flow = workflow_payload(tmp_path)
     assert flow["current"] == "accepted"
     assert set(_statuses(flow).values()) == {"done"}
+
+
+def _enabled(actions: dict) -> set[str]:
+    return {name for name, spec in actions.items() if spec["enabled"]}
+
+
+def test_delivery_after_a_failed_doc_only_allows_prepare() -> None:
+    actions = delivery_actions(True, "docs_failed")
+    assert _enabled(actions) == {"prepare"}
+    assert actions["prepare"]["primary"] is True
+    assert "marked failed" in actions["record_doc"]["reason"]
+    assert "Prepare delivery" in actions["record_draft"]["reason"]
+
+
+def test_delivery_buttons_follow_the_step() -> None:
+    assert _enabled(delivery_actions(True, "validate")) == {"prepare"}
+    assert _enabled(delivery_actions(True, "docs_pending")) == {"prepare", "record_doc", "record_doc_failed"}
+    assert delivery_actions(True, "docs_pending")["prepare"]["primary"] is False
+    assert _enabled(delivery_actions(True, "docs_done")) == {"prepare", "record_draft", "record_draft_failed"}
+    assert _enabled(delivery_actions(True, "gmail_failed")) == {"prepare"}
+    assert _enabled(delivery_actions(True, "complete")) == {"prepare"}
+    assert _enabled(delivery_actions(False, "docs_pending")) == set()
+
+
+def test_delivery_marks_an_earlier_doc_as_not_current(tmp_path: Path) -> None:
+    _seed_project(tmp_path)
+    _seed_gated_artifacts(tmp_path)
+    old_doc = {"doc_id": "doc-1", "doc_url": "https://docs.google.com/document/d/doc-1/edit"}
+    _update_record(tmp_path, last_step="docs_failed", **old_doc)
+    payload = delivery_payload(tmp_path)
+    assert payload["doc_is_current"] is False
+    assert _enabled(payload["actions"]) == {"prepare"}
+    _update_record(tmp_path, last_step="docs_done", **old_doc)
+    assert delivery_payload(tmp_path)["doc_is_current"] is True
 
 
 class _Server:

@@ -963,6 +963,40 @@ def save_editable_config(root: Path, updates: Mapping[str, Any]) -> dict[str, An
     return config_payload(root)
 
 
+def delivery_actions(gate_ready: bool, last_step: Optional[str]) -> dict[str, dict[str, Any]]:
+    """Which Delivery buttons src/deliver.py would accept now, with a plain reason when not."""
+    if not gate_ready:
+        blocked = "The note has not passed the gate yet. Start a run on This week first."
+        return {
+            name: {"enabled": False, "reason": blocked, "primary": False}
+            for name in ("prepare", "record_doc", "record_doc_failed", "record_draft", "record_draft_failed")
+        }
+    needs_prepare = last_step not in {STEP_DOCS_PENDING, STEP_DOCS_DONE}
+    if last_step == STEP_DOCS_FAILED:
+        not_pending = "The last Doc attempt was marked failed. Click Prepare delivery first."
+    elif last_step == STEP_GMAIL_FAILED:
+        not_pending = "The Doc is already recorded. Click Prepare delivery to retry only the draft."
+    elif last_step in {STEP_DOCS_DONE, STEP_COMPLETE}:
+        not_pending = "The Doc is already recorded for this delivery. Click Prepare delivery to start a new one."
+    else:
+        not_pending = "Click Prepare delivery first."
+    if last_step == STEP_DOCS_PENDING:
+        no_doc = "Record the Doc first."
+    elif last_step == STEP_COMPLETE:
+        no_doc = "The draft is already recorded. Click Prepare delivery to start a new delivery."
+    else:
+        no_doc = not_pending
+    docs_ok = last_step == STEP_DOCS_PENDING
+    draft_ok = last_step == STEP_DOCS_DONE
+    return {
+        "prepare": {"enabled": True, "reason": None, "primary": needs_prepare},
+        "record_doc": {"enabled": docs_ok, "reason": None if docs_ok else not_pending, "primary": docs_ok},
+        "record_doc_failed": {"enabled": docs_ok, "reason": None if docs_ok else not_pending, "primary": False},
+        "record_draft": {"enabled": draft_ok, "reason": None if draft_ok else no_doc, "primary": draft_ok},
+        "record_draft_failed": {"enabled": draft_ok, "reason": None if draft_ok else no_doc, "primary": False},
+    }
+
+
 def delivery_payload(root: Path) -> dict[str, Any]:
     cfg = load_cfg(root)
     pulse = _read_json(root / "data" / "out" / PULSE_JSON_FILENAME)
@@ -981,10 +1015,13 @@ def delivery_payload(root: Path) -> dict[str, Any]:
         except DeliverError as exc:
             refuse_reason = exc.reason
     inbox = root / "data" / "inbox" / "groww_reviews.csv"
+    last_step = record.last_step if record else None
     return {
         "week": week,
         "gate_ready": ready,
         "refuse_reason": refuse_reason,
+        "actions": delivery_actions(ready, last_step),
+        "doc_is_current": last_step in {STEP_DOCS_DONE, STEP_GMAIL_FAILED, STEP_COMPLETE},
         "run_record": record.to_dict() if record else None,
         "payload": payload_file,
         "draft": {
