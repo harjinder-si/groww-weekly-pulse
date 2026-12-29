@@ -77,6 +77,24 @@ def test_extract_tool_payload_reads_json_text() -> None:
     assert payload["draft_id"] == "abc"
 
 
+def test_extract_tool_payload_unwraps_fastmcp_result_string() -> None:
+    inner = {
+        "status": "created",
+        "document_id": "doc-w44",
+        "document_url": "https://docs.google.com/document/d/doc-w44/edit",
+        "title": "Groww weekly pulse — 2026-W44",
+    }
+    payload = extract_tool_payload(
+        {
+            "content": [{"type": "text", "text": json.dumps(inner)}],
+            "structuredContent": {"result": json.dumps(inner)},
+            "isError": False,
+        }
+    )
+    assert payload["document_id"] == "doc-w44"
+    assert payload["document_url"].endswith("/doc-w44/edit")
+
+
 def test_create_doc_job_records_ids_and_never_sends() -> None:
     mcp = FakeMcp()
     pulse = FakePulse()

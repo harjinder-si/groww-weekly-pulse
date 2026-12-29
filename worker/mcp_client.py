@@ -58,13 +58,45 @@ def _parse_sse_or_json(raw: bytes, content_type: str) -> dict[str, Any]:
     return payload
 
 
+_PAYLOAD_KEYS = ("document_id", "document_url", "draft_id", "body", "title", "doc_id", "status")
+
+
+def _as_dict(value: Any) -> Optional[dict[str, Any]]:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        try:
+            parsed = json.loads(text)
+        except json.JSONDecodeError:
+            return None
+        if isinstance(parsed, dict):
+            return parsed
+    return None
+
+
+def _unwrap_tool_payload(value: Any) -> Optional[dict[str, Any]]:
+    payload = _as_dict(value)
+    if payload is None:
+        return None
+    wrapped = payload.get("result")
+    inner = _as_dict(wrapped)
+    if inner is not None and any(key in inner for key in _PAYLOAD_KEYS):
+        return inner
+    if any(key in payload for key in _PAYLOAD_KEYS):
+        return payload
+    return payload
+
+
 def extract_tool_payload(result: Any) -> dict[str, Any]:
     if not isinstance(result, dict):
         raise McpError("mcp:empty_tool_result")
     if result.get("isError"):
         raise McpError("mcp:tool_error")
-    structured = result.get("structuredContent")
-    if isinstance(structured, dict):
+    structured = _unwrap_tool_payload(result.get("structuredContent"))
+    if structured is not None and any(key in structured for key in _PAYLOAD_KEYS):
         return structured
     for item in result.get("content") or []:
         if not isinstance(item, dict) or item.get("type") != "text":
@@ -72,14 +104,13 @@ def extract_tool_payload(result: Any) -> dict[str, Any]:
         text = str(item.get("text") or "").strip()
         if not text:
             continue
-        try:
-            parsed = json.loads(text)
-        except json.JSONDecodeError:
-            return {"text": text}
-        if isinstance(parsed, dict):
+        parsed = _unwrap_tool_payload(text)
+        if parsed is not None:
             return parsed
         return {"text": text}
-    if any(key in result for key in ("document_id", "document_url", "draft_id", "body", "title")):
+    if structured is not None:
+        return structured
+    if any(key in result for key in _PAYLOAD_KEYS):
         return result
     raise McpError("mcp:empty_tool_result")
 
