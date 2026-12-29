@@ -418,9 +418,11 @@ function renderReviewDesk(gate) {
 }
 
 function savedNotice() {
-  return state.qualitySavedAt
-    ? `<div class="notice ok" id="quality-saved">Saved ${escapeHtml(formatWhen(state.qualitySavedAt))}. The next step is shown at the top of the page.</div>`
-    : "";
+  if (!state.qualitySavedAt) return "";
+  const next = ((state.overview || {}).workflow || {}).next || {};
+  const title = next.title ? ` Next: ${next.title}.` : "";
+  const detail = next.detail ? ` ${next.detail}` : "";
+  return `<div class="notice ok" id="quality-saved">Saved ${escapeHtml(formatWhen(state.qualitySavedAt))}.${escapeHtml(title + detail)}</div>`;
 }
 
 function renderFinal(gate, workflow) {
@@ -903,6 +905,8 @@ async function saveQuality() {
     const saved = await api("/api/quality", { method: "POST", body: JSON.stringify({ items }) });
     state.qualitySavedAt = saved.updated_at || new Date().toISOString();
     await loadView();
+    const nextStep = document.getElementById("next-step");
+    if (nextStep) nextStep.scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
     showError(error);
     if (button) {
