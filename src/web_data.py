@@ -971,19 +971,25 @@ def delivery_actions(gate_ready: bool, last_step: Optional[str]) -> dict[str, di
             name: {"enabled": False, "reason": blocked, "primary": False}
             for name in ("prepare", "record_doc", "record_doc_failed", "record_draft", "record_draft_failed")
         }
-    needs_prepare = last_step not in {STEP_DOCS_PENDING, STEP_DOCS_DONE}
+    needs_prepare = last_step not in {STEP_DOCS_PENDING, STEP_DOCS_DONE, STEP_COMPLETE}
+    complete = (
+        "Delivery is complete: the Doc and the draft are recorded. Next, score them on the Final check tab. "
+        "Click Prepare delivery only if Final check says the Doc or the draft needs redoing."
+    )
     if last_step == STEP_DOCS_FAILED:
         not_pending = "The last Doc attempt was marked failed. Click Prepare delivery first."
     elif last_step == STEP_GMAIL_FAILED:
         not_pending = "The Doc is already recorded. Click Prepare delivery to retry only the draft."
-    elif last_step in {STEP_DOCS_DONE, STEP_COMPLETE}:
-        not_pending = "The Doc is already recorded for this delivery. Click Prepare delivery to start a new one."
+    elif last_step == STEP_DOCS_DONE:
+        not_pending = "The Doc is already recorded. Next, create the draft and record it."
+    elif last_step == STEP_COMPLETE:
+        not_pending = complete
     else:
         not_pending = "Click Prepare delivery first."
     if last_step == STEP_DOCS_PENDING:
         no_doc = "Record the Doc first."
     elif last_step == STEP_COMPLETE:
-        no_doc = "The draft is already recorded. Click Prepare delivery to start a new delivery."
+        no_doc = complete
     else:
         no_doc = not_pending
     docs_ok = last_step == STEP_DOCS_PENDING

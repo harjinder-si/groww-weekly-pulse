@@ -621,6 +621,7 @@ function renderDelivery(delivery) {
   const pack = delivery.packaging || {};
   const draft = delivery.draft || {};
   const actions = delivery.actions || {};
+  state.deliveryStep = record.last_step || null;
   return `
     <section class="card">
       <h2>Delivery</h2>
@@ -920,6 +921,14 @@ async function saveConfig() {
 }
 
 async function prepareDelivery() {
+  if (
+    state.deliveryStep === "complete" &&
+    !window.confirm(
+      "Delivery is already complete for this week.\n\nPrepare delivery starts it over: the Doc must be updated and recorded again, and a new draft created and recorded. Do this only if Final check found a problem. Continue?"
+    )
+  ) {
+    return;
+  }
   try {
     await api("/api/delivery/prepare", { method: "POST", body: "{}" });
     await loadView();

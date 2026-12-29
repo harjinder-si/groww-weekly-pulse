@@ -388,7 +388,10 @@ def test_delivery_buttons_follow_the_step() -> None:
     assert delivery_actions(True, "docs_pending")["prepare"]["primary"] is False
     assert _enabled(delivery_actions(True, "docs_done")) == {"prepare", "record_draft", "record_draft_failed"}
     assert _enabled(delivery_actions(True, "gmail_failed")) == {"prepare"}
-    assert _enabled(delivery_actions(True, "complete")) == {"prepare"}
+    complete = delivery_actions(True, "complete")
+    assert _enabled(complete) == {"prepare"}
+    assert complete["prepare"]["primary"] is False
+    assert "Final check" in complete["record_draft"]["reason"]
     assert _enabled(delivery_actions(False, "docs_pending")) == set()
 
 
